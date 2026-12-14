@@ -46,13 +46,13 @@
 | 选中工具条与右键同一套工具 | done | FEATURES §1 | `canvas-node-hover-toolbar.tsx`、`builtin-image-tools.tsx` |
 | 缩放、平移、框选、成组、复制粘贴 | done | FEATURES §1 | 见上游表 |
 | 顶部设备条：CPU / 内存 / GPU / 显存 / 温度，释放显存 | partial | FEATURES §1、§8 设备性能 | `TelaShell.tsx` 对照参考图的深色胶囊。可拖动、可收起。数字来自 `/api/device` |
-| 生成中停止，不丢已完成结果 | partial | FEATURES §1 | `packages/tela/src/mock/gateway.ts` `generation.stop`。未接到真实任务 |
-| 采样预览帧 | partial | FEATURES §0、§1 | `gateway.ts` `pump`、`GET /api/events`。mock 图，不是 latent |
+| 生成中停止，不丢已完成结果 | partial | FEATURES §1 | 图片节点上的「停止」走 `nodeStop`，并 `POST generation.stop`。已完成的槽位保留 |
+| 采样预览帧 | partial | FEATURES §0、§1 | 网关把预览帧放进任务，图片节点在生成中显示。无 libtela 时是回退图 |
 | 预设 = 底模 + 量化 + VAE + 采样 | partial | FEATURES §2 | `packages/tela/src/contract/types.ts`、`packages/tela/src/mock/seed.ts` |
 | 内置 / 「官方 · 」随包 / 我的 | partial | FEATURES §2 | `seed.ts`、预设面板 |
 | 缺模型标记，去下载 | partial | FEATURES §2、§7 | 标记在 `gateway.ts` `missingOf`。下载未做 |
 | 复制预设，改步数 / cfg，最多 2 个 LoRA | partial | FEATURES §2 | `preset.copy` / `preset.update`，`packages/tela/src/commands/schema.ts` |
-| 文生图，1–15 张 | partial | FEATURES §3 | 上游渠道生图已有。张数偏好在设置。本地 H3 未接 |
+| 文生图，1–15 张 | partial | FEATURES §3 | 网关 `mode=gateway` 时图片节点走 `generation.start`，整图写回该节点；否则仍走上游渠道。真实 H3 权重仍要本机 libtela |
 | 1–9 张参考图，`<Picture N>` | partial | FEATURES §3、§10 | 数量上限在 `schema.ts` `generation.start`。提示词标记未自动编号 |
 | 图片超分 RelayVSR ×2/×4、SeedVR2 3B/7B | planned | FEATURES §3 | 只校验 `node.tool` 参数。上游 `builtin:image-upscale` 仍是通用放大 |
 | 裁剪、切图、多角度、蓝色蒙版局部编辑 | done | FEATURES §3 | 上游对话框，见上表 |
@@ -81,7 +81,7 @@
 
 | 功能 | 状态 | 来源 | 代码 |
 | --- | --- | --- | --- |
-| 在 infinite-canvas 上二次开发，不删画布能力 | done | 任务要求 1 | 未改 `packages/workbench` 等上游目录。见本索引上游表 |
+| 在 infinite-canvas 上二次开发，不删画布能力 | done | 任务要求 1 | 上游只在图片生成入口和图片节点加载态加了挂钩。见 `use-node-generation.ts`、`image.tsx` |
 | 保留 fork 历史，改动单独提交，中文同步步骤，记录基线 SHA | done | 任务要求 2 | [UPSTREAM.md](./UPSTREAM.md) |
 | 命令层：创建 / 移动 / 缩放 / 删除 / 连线 / 提示词 / 参数 / 预设 / 工具 / 生成停止 / 读状态 / 视口 | partial | 任务要求 3 | `packages/tela/src/commands/schema.ts`、`document.ts`、`catalog.ts` |
 | 校验、序列化、撤销 | partial | 任务要求 3 | Zod：`schema.ts`。内存撤销：`gateway.ts`。活画布撤销仍是上游 `executeCommand` |

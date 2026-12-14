@@ -6,12 +6,12 @@ import { ChevronRight, Copy, Download, Image as ImageIcon, RefreshCw, Star, Tras
 import { nanoid } from "nanoid";
 import type { CanvasNodeContentProps, ReadonlyCanvasNode } from "@infinite-canvas/plugin-sdk";
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
-import { canvasApply, nodeOpenPanel, nodePreviewImage, nodeRetry } from "@infinite-canvas/plugin-sdk/builtin";
+import { canvasApply, nodeOpenPanel, nodePreviewImage, nodeRetry, nodeStop } from "@infinite-canvas/plugin-sdk/builtin";
 import { getPluginErrorMessage, PluginError } from "@infinite-canvas/shared/plugins";
 import { hostActions } from "@workbench/lib/canvas/host-actions";
 import { formatBytes } from "@workbench/lib/image-utils";
 import { readNodeResource } from "@workbench/lib/canvas/node-registry";
-import { canvasThemes } from "@workbench/lib/canvas-theme";
+import { canvasThemes, type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
 import { useCanvasStore } from "@workbench/stores/canvas/use-canvas-store";
 import { loadImagePreview, previewUrlFor, subscribeImagePreviews, getImagePreviewRevision } from "@workbench/services/image-storage";
@@ -42,6 +42,7 @@ export function ImageContent({ ctx }: CanvasNodeContentProps) {
     const onViewBatchImage = (slotId?: string) => { void run(() => ctx.commands.execute(nodePreviewImage, { nodeId: node.id, slotId }, { scope: ctx.scope })); };
     const onDownloadBatchImage = (slotId: string) => { void run(() => hostActions.nodeDownloadResource({ nodeId: node.id, slotId }, ctx.scope.signal)); };
     const onRetryBatchImage = (slotId?: string) => { void run(() => ctx.commands.execute(nodeRetry, { nodeId: node.id, slotId }, { scope: ctx.scope })); };
+    const onStopGeneration = () => { void run(() => ctx.commands.execute(nodeStop, { nodeId: node.id }, { scope: ctx.scope })); };
     const onSetBatchPrimary = (slotId: string) => { void run(() => ctx.commands.execute(canvasApply, { ops: [buildImageSlotSelection(currentNode(), slotId)] }, { scope: ctx.scope })); };
     const onDeleteBatchImage = (slotId: string) => { void run(async () => {
         const result = await ctx.commands.execute(canvasApply, { ops: [buildImageSlotRemoval(currentNode(), slotId)] }, { scope: ctx.scope });
@@ -65,10 +66,7 @@ export function ImageContent({ ctx }: CanvasNodeContentProps) {
 
     let content;
     if (!isBatchRoot && node.metadata?.status === "loading") content = (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
-            <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: theme.node.activeStroke }} />
-            <span className="text-[10px] tracking-[0.2em]">生成中</span>
-        </div>
+        <GeneratingFrame theme={theme} preview={primaryImage?.content} label={node.metadata.errorDetails} onStop={onStopGeneration} />
     );
     else if (!isBatchRoot && node.metadata?.status === "error") content = (
         <div className="flex max-w-[260px] flex-col items-center gap-3 px-5 text-center">
@@ -88,7 +86,7 @@ export function ImageContent({ ctx }: CanvasNodeContentProps) {
             {batchExpanded
                 ? images
                       .filter((image) => image.id !== primaryImageId)
-                      .map((image, index) => <ExpandedImageCard key={image.id} node={node} image={image} index={index} scope={ctx.scope} onView={() => onViewBatchImage(image.id)} onSetPrimary={() => onSetBatchPrimary(image.id)} onDuplicate={() => onDuplicateBatchImage(image.id)} onDownload={() => onDownloadBatchImage(image.id)} onRetry={() => onRetryBatchImage(image.id)} onDelete={() => onDeleteBatchImage(image.id)} />)
+                      .map((image, index) => <ExpandedImageCard key={image.id} node={node} image={image} index={index} scope={ctx.scope} onView={() => onViewBatchImage(image.id)} onSetPrimary={() => onSetBatchPrimary(image.id)} onDuplicate={() => onDuplicateBatchImage(image.id)} onDownload={() => onDownloadBatchImage(image.id)} onRetry={() => onRetryBatchImage(image.id)} onDelete={() => onDeleteBatchImage(image.id)} onStop={image.status === "loading" ? onStopGeneration : undefined} />)
                 : null}
             <div className="h-full w-full overflow-hidden rounded-3xl">
                 {primarySource && primarySource !== failedPreview ? (
@@ -101,7 +99,7 @@ export function ImageContent({ ctx }: CanvasNodeContentProps) {
                         className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`}
                     />
                 ) : hasImage ? <div className="grid size-full place-items-center" title="双击查看图片"><ImageIcon className="size-6 opacity-40" /></div> : (
-                    <ImageSlotStatus image={primaryImage} />
+                    <ImageSlotStatus image={primaryImage} onStop={primaryImage?.status === "loading" ? onStopGeneration : undefined} />
                 )}
             </div>
             {primaryImage?.status === "error" ? <BatchImageFailureActions placement="left" onRetry={() => onRetryBatchImage(primaryImage.id)} onDelete={() => onDeleteBatchImage(primaryImage.id)} /> : null}
@@ -136,7 +134,7 @@ export function ImageContent({ ctx }: CanvasNodeContentProps) {
     </div>;
 }
 
-function ExpandedImageCard({ node, image, index, scope, onView, onSetPrimary, onDuplicate, onDownload, onRetry, onDelete }: { node: ReadonlyCanvasNode; image: ImageSlot; index: number; scope: ScopeBinding; onView: () => void; onSetPrimary: () => void; onDuplicate: () => void; onDownload: () => void; onRetry: () => void; onDelete: () => void }) {
+function ExpandedImageCard({ node, image, index, scope, onView, onSetPrimary, onDuplicate, onDownload, onRetry, onDelete, onStop }: { node: ReadonlyCanvasNode; image: ImageSlot; index: number; scope: ScopeBinding; onView: () => void; onSetPrimary: () => void; onDuplicate: () => void; onDownload: () => void; onRetry: () => void; onDelete: () => void; onStop?: () => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const resource = readNodeResource(node, "render", scope, image.id);
     const hasImage = resource?.kind === "image";
@@ -177,7 +175,7 @@ function ExpandedImageCard({ node, image, index, scope, onView, onSetPrimary, on
                 onView();
             }}
         >
-            {source && source !== failedPreview ? <img src={source} alt={node.title} draggable={false} onError={() => setFailedPreview(source)} className="pointer-events-none h-full w-full select-none object-contain" /> : hasImage ? <div className="grid size-full place-items-center" title="双击查看图片"><ImageIcon className="size-6 opacity-40" /></div> : <ImageSlotStatus image={image} />}
+            {source && source !== failedPreview ? <img src={source} alt={node.title} draggable={false} onError={() => setFailedPreview(source)} className="pointer-events-none h-full w-full select-none object-contain" /> : hasImage ? <div className="grid size-full place-items-center" title="双击查看图片"><ImageIcon className="size-6 opacity-40" /></div> : <ImageSlotStatus image={image} onStop={onStop} />}
             {hasImage ? (
                 <div className="pointer-events-none absolute inset-x-2 top-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/node:pointer-events-auto group-hover/node:opacity-100">
                     <button type="button" className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10px] font-medium shadow-[0_6px_18px_rgba(15,23,42,.16)] backdrop-blur-md transition hover:scale-[1.02]" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.activeText }} title="下载" onClick={(event) => (event.stopPropagation(), onDownload())}>
@@ -215,16 +213,31 @@ function BatchImageFailureActions({ placement, onRetry, onDelete }: { placement:
     );
 }
 
-function ImageSlotStatus({ image }: { image?: ImageSlot }) {
+function ImageSlotStatus({ image, onStop }: { image?: ImageSlot; onStop?: () => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-
     const failed = image?.status === "error";
+    if (!failed && image?.status === "loading") return <GeneratingFrame theme={theme} preview={image.content} label={image.errorDetails} onStop={onStop} />;
     return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center" style={{ background: theme.node.fill, color: failed ? theme.node.text : theme.node.activeStroke }}>
             {failed ? <span className="text-xs leading-5">{image.errorDetails || "生成失败"}</span> : <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: theme.node.activeStroke }} />}
             {!failed ? <span className="text-[10px] tracking-[0.2em]">生成中</span> : null}
         </div>
     );
+}
+
+function GeneratingFrame({ theme, preview, label, onStop }: { theme: CanvasTheme; preview?: string; label?: string; onStop?: () => void }) {
+    const step = label?.startsWith("采样 ") ? label : "";
+    return <div className="relative h-full w-full overflow-hidden" style={{ color: theme.node.text }}>
+        {preview ? <img src={preview} alt="" draggable={false} className="pointer-events-none h-full w-full object-contain" /> : (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-3" style={{ color: theme.node.activeStroke }}>
+                <div className="size-10 animate-spin rounded-full border-2" style={{ borderColor: theme.node.stroke, borderTopColor: theme.node.activeStroke }} />
+            </div>
+        )}
+        <div className="absolute inset-x-0 bottom-3 flex flex-col items-center gap-2">
+            <span className="text-[10px] tracking-[0.2em]" style={{ color: theme.node.muted }}>{step || "生成中"}</span>
+            {onStop ? <button type="button" className="inline-flex h-8 items-center rounded-full border px-3 text-xs font-medium" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }} onClick={(event) => { event.stopPropagation(); onStop(); }} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>停止</button> : null}
+        </div>
+    </div>;
 }
 
 function ImageInfoBar({ node }: { node: ReadonlyCanvasNode }) {

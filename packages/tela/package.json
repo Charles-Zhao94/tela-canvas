@@ -9,6 +9,7 @@
     "./client": "./src/client/http.ts",
     "./ui": "./src/ui/TelaShell.tsx",
     "./settings": "./src/ui/settings-panels.tsx",
+    "./canvas": "./src/canvas-generate.ts",
     "./vite": "./src/vite/plugin.ts"
   },
   "scripts": {
