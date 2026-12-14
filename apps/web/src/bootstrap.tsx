@@ -4,6 +4,7 @@ import "@infinite-canvas/workbench/styles/app.css";
 import { RouterProvider } from "react-router-dom";
 
 import { AppProviders } from "@infinite-canvas/workbench/components/layout/app-providers";
+import { TelaShell } from "@tela/canvas/ui";
 
 import { initAnalytics } from "@/lib/analytics";
 import { router } from "./router";
@@ -19,6 +20,7 @@ createRoot(document.getElementById("root")!).render(
         <NavigationContext.Provider value={navigationTools}>
             <AppProviders>
                 <RouterProvider router={router} />
+                <TelaShell />
             </AppProviders>
         </NavigationContext.Provider>
     </React.StrictMode>,

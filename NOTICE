@@ -1,0 +1,31 @@
+tela-canvas
+===========
+
+本仓库是 https://github.com/basketikun/infinite-canvas 的下游分支，在其提交
+63f6c597911a18954ea7ae26aa0b56dea27fbfce 之上继续开发。
+
+1. 上游无限画布
+   Copyright (c) 2026 basketikun
+   https://github.com/basketikun/infinite-canvas
+   许可：MIT。根目录 LICENSE 保持上游原文，版权声明未改。
+   画布、工作台、插件、本地服务与文档页都来自该上游，本仓库没有删除这些功能。
+
+2. 本仓库的修改
+   Copyright (c) 2026 Charles-Zhao94
+   许可：MIT（与上游同一份 LICENSE）。
+   修改包括：本地推理网关的 JSON 契约、命令动作层、开发态 mock、设置/设备/预设/音色壳、
+   ComfyUI 扫描占位，以及 docs/ARCHITECTURE.md、docs/UPSTREAM.md、docs/FEATURE-CHECKLIST.md。
+   这些改动放在 packages/tela，并在 apps/web 做了很小的接入。
+
+3. 功能参照
+   https://github.com/fufay/tela-canvas 的公开文档（README.md、FEATURES.md、docs/FEATURES.md、
+   CHANGELOG.md、NOTICE）只用来对照预期行为。本仓库没有获取、反编译或包含其未公开源码与二进制。
+   参照项目的 NOTICE 写明其无限画布前端 fork 自 basketikun/infinite-canvas。
+
+4. 依赖
+   上游已经声明的第三方库仍按其各自许可使用。本仓库新增的运行时依赖是 Zod，用于命令校验。
+   没有把其他应用的源码复制进本仓库。
+
+模型权重、tela 推理引擎、FFmpeg 与 CUDA 运行库都不在本仓库内。
+sidecar 只按公开头文件 `native/include/tela/engine.h`（ABI 5，仓库 sfumato-ai/tela）调用本机已安装的 libtela.so。
+该引擎本身是 BSL 1.1，不因本仓库的 MIT 许可而改变。找不到库，或结构体大小对不上时，sidecar 不调用引擎。

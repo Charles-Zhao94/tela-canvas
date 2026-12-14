@@ -14,6 +14,7 @@
     "@infinite-canvas/model-runtime": "workspace:*",
     "@infinite-canvas/plugin-sdk": "workspace:*",
     "@infinite-canvas/shared": "workspace:*",
+    "@tela/canvas": "workspace:*",
     "@radix-ui/react-use-controllable-state": "^1.3.0",
     "@rc-component/form": "1.8.6",
     "@rc-component/image": "1.10.0",

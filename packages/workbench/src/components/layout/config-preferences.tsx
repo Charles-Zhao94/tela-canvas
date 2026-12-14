@@ -10,6 +10,7 @@ import { generationOptionCatalog, normalizeGenerationOptions, type GenerationOpt
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import styles from "./app-config-modal.module.css";
 import { SettingsNetworkSwitch } from "./settings-network-controls";
+import { TelaPreferenceSection } from "@tela/canvas/settings";
 
 const modelGroups: { capability: ModelCapability; modelKey: "imageModel" | "videoModel" | "textModel" | "audioModel"; label: string }[] = [
     { capability: "image", modelKey: "imageModel", label: "默认生图模型" },
@@ -88,6 +89,7 @@ export function ConfigPreferences() {
             <label htmlFor={`${sectionId}-system-prompt`} className="mb-2 block w-fit text-sm leading-[22px]">系统提示词</label>
             <Textarea id={`${sectionId}-system-prompt`} rows={4} className="min-h-0" value={config.systemPrompt} placeholder="例如：你是一位擅长电影感写实摄影的视觉导演。" onChange={(event) => updateConfig("systemPrompt", event.target.value)} />
         </div>
+        <TelaPreferenceSection />
     </>;
 }
 

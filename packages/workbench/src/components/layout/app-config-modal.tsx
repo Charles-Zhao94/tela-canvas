@@ -22,6 +22,7 @@ import { ConfigObjectStorage } from "./config-object-storage";
 import { ConfigPlugins } from "./config-plugins";
 import { ConfigPreferences } from "./config-preferences";
 import { ConfigPromptSources } from "./config-prompt-sources";
+import { TelaApiSettings, TelaDeviceSettings, TelaHelpSettings, TelaModelSettings, TelaPresetSettings, TelaPromptTemplates, TelaVoiceSettings } from "@tela/canvas/settings";
 import styles from "./app-config-modal.module.css";
 
 type SettingsTab = { id: string; title: string; icon: ReactNode; page?: boolean; hidden?: boolean; Content: (props: { signal: AbortSignal }) => ReactNode };
@@ -35,6 +36,14 @@ const allTabs: SettingsTab[] = [
     { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
     { id: "builtin:local-storage", title: "本地存储", icon: <HardDrive className="size-[18px]" />, Content: ConfigLocalStorage },
+    // tela：本地推理设置。内容在 packages/tela，这里只追加页签，避免和上游页签重名。
+    { id: "tela:api", title: "本地推理", icon: <SlidersHorizontal className="size-[18px]" />, Content: () => <TelaApiSettings /> },
+    { id: "tela:models", title: "模型下载", icon: <Download className="size-[18px]" />, Content: () => <TelaModelSettings /> },
+    { id: "tela:prompt-templates", title: "提示词模板", icon: <MessageSquareText className="size-[18px]" />, Content: () => <TelaPromptTemplates /> },
+    { id: "tela:device", title: "设备性能", icon: <HardDrive className="size-[18px]" />, Content: () => <TelaDeviceSettings /> },
+    { id: "tela:presets", title: "预设", icon: <Settings2 className="size-[18px]" />, Content: () => <TelaPresetSettings /> },
+    { id: "tela:voices", title: "音色", icon: <MessageSquareText className="size-[18px]" />, Content: () => <TelaVoiceSettings /> },
+    { id: "tela:help", title: "使用帮助", icon: <CircleAlert className="size-[18px]" />, Content: () => <TelaHelpSettings /> },
 ].filter((tab) => !tab.hidden);
 
 function AppConfigPanel() {

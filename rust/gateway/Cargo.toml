@@ -1,0 +1,16 @@
+[package]
+name = "tela-gateway"
+version = "0.2.0"
+edition = "2021"
+description = "tela HTTP/SSE gateway. Supervises the inference sidecar and scans ComfyUI model directories."
+license = "MIT"
+
+[[bin]]
+name = "tela-gateway"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "=1.0.210", features = ["derive"] }
+serde_json = "=1.0.132"
+serde_yaml = "=0.9.34"
+indexmap = "=2.6.0"

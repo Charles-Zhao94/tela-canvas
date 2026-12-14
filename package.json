@@ -12,6 +12,8 @@
     "lint:plugins": "eslint \"plugins/*/src/**/*.{ts,tsx}\"",
     "lint:boundaries": "eslint packages/shared/src",
     "dev:web": "pnpm --filter @infinite-canvas/web dev",
+    "dev:gateway-mock": "pnpm --filter @tela/canvas mock",
+    "gateway": "cargo build --manifest-path rust/Cargo.toml --bins && TELA_PORT=7416 rust/target/debug/tela-gateway",
     "build:web": "pnpm --filter @infinite-canvas/web build",
     "dev:desktop": "pnpm --filter @infinite-canvas/desktop dev",
     "build:desktop": "pnpm --filter @infinite-canvas/desktop build"

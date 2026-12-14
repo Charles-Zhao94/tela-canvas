@@ -37,6 +37,7 @@ import { resolveNodeRetryTarget, setTextNodeContent, startNodeGenerationRequest,
 import { confirmNodeStop, type NodeStopConfirmation } from "@workbench/lib/canvas/confirm-node-stop";
 import { readWebVideoTaskResult, sameWebVideoTask, saveWebVideoTask } from "./web-video-task";
 import { createImageEditCommands, type ApplyCanvasImageResult } from "./image-edit-generation";
+import { runTelaImage, telaGatewayAvailable } from "@tela/canvas/canvas";
 import type { OpenNodePanel } from "./use-plugin-host";
 
 const VIDEO_NODE_MAX_WIDTH = 420;
@@ -354,7 +355,9 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
             const definition = getNodeDefinition(sourceNode.type);
             if ((definition?.useBuiltinPanel && definition.useBuiltinPanel.mode !== mode) || sourceNode.type === CanvasNodeType.Group) throw new PluginError("PLUGIN_OPERATION_FAILED");
             const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
-            if (!isAiConfigReady(generationConfig, generationConfig.model)) {
+            const pluginWritesImage = definition?.useBuiltinPanel?.writeBackToSelf && definition.useBuiltinPanel.mode === "image";
+            const telaImage = mode === "image" && !pluginWritesImage && await telaGatewayAvailable(commandContext.signal);
+            if (!telaImage && !isAiConfigReady(generationConfig, generationConfig.model)) {
                 openConfigDialog(true, "builtin:channels", generationConfig.model);
                 throw new ModelExecutionError("MODEL_CONFIG_MISSING");
             }
@@ -461,7 +464,22 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                             try {
                                 check();
                                 signal.throwIfAborted();
-                                const image = referenceImages.length
+                                const image = telaImage
+                                    ? { dataUrl: (await runTelaImage({
+                                        prompt: effectivePrompt,
+                                        kind: referenceImages.length ? "image.edit" : "image.t2i",
+                                        nodeId: rootId,
+                                        signal,
+                                        onPreview: (frame) => setGenerationNodes((prev) => prev.map((node) => node.id !== rootId ? node : {
+                                            ...node,
+                                            metadata: {
+                                                ...node.metadata,
+                                                errorDetails: `采样 ${frame.step}/${frame.totalSteps}`,
+                                                images: node.metadata?.images?.map((item) => item.id === imageId ? { ...item, content: frame.imageUrl } : item),
+                                            },
+                                        })),
+                                    })).url }
+                                    : referenceImages.length
                                     ? await requestEdit({ ...generationConfig, count: "1" }, effectivePrompt, referenceImages, options).then((items) => items[0])
                                     : await requestGeneration({ ...generationConfig, count: "1" }, effectivePrompt, options).then((items) => items[0]);
                                 const applied = await applyImageResult({ nodeId: rootId, signal, taskId: options.taskId }, image.dataUrl, (prev, uploaded) => {
@@ -636,7 +654,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
                 if (finishGenerationRequest(nodeId, controller)) setRunningNodeId((current) => current === nodeId ? null : current);
             }
         },
-        [applyImageResult, capturePanel, completeAudioNodeTask, completeVideoNodeTask, effectiveConfig, finishGenerationRequest, isAiConfigReady, openConfigDialog, startGenerationRequest],
+        [applyImageResult, capturePanel, completeAudioNodeTask, completeVideoNodeTask, effectiveConfig, finishGenerationRequest, isAiConfigReady, openConfigDialog, setGenerationNodes, startGenerationRequest],
     );
 
     const handleRetryNode = useCallback(

@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 3000",
-    "build": "vite build",
+    "dev": "vite --configLoader runner --host 0.0.0.0 --port 3000",
+    "build": "vite --configLoader runner build",
     "typecheck": "tsc --noEmit",
-    "start": "vite preview --host 0.0.0.0 --port 3000",
+    "start": "vite --configLoader runner preview --host 0.0.0.0 --port 3000",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -19,7 +19,8 @@
     "lucide-react": "^1.16.0",
     "@infinite-canvas/plugin-sdk": "workspace:*",
     "@infinite-canvas/shared": "workspace:*",
-    "@infinite-canvas/workbench": "workspace:*"
+    "@infinite-canvas/workbench": "workspace:*",
+    "@tela/canvas": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "19.1.12",
