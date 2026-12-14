@@ -62,6 +62,7 @@ impl Store {
         let presets = self.presets.iter().map(|preset| {
             let mut value = serde_json::to_value(preset).unwrap_or(json!({}));
             value["missing"] = json!(scan::missing(&preset.required_models, &self.scan.folders));
+            value["resolvedCheckpoint"] = json!(self.checkpoint_for_preset(preset));
             value
         }).collect::<Vec<_>>();
         json!({
@@ -218,9 +219,23 @@ impl Store {
         }
     }
 
-    pub fn finish_job(&mut self, job_id: &str, status: &str) {
+    pub fn finish_job(&mut self, job_id: &str, status: &str, error: Option<&str>, result_url: Option<&str>, width: i32, height: i32) {
         if let Some(job) = self.jobs.iter_mut().find(|job| job["id"].as_str() == Some(job_id)) {
-            job["status"] = json!(status);
+            let current = job["status"].as_str().unwrap_or("");
+            if current != "stopped" && current != "error" {
+                job["status"] = json!(status);
+            }
+            if let Some(error) = error {
+                job["error"] = json!(error);
+                if job["status"] != "stopped" {
+                    job["status"] = json!("error");
+                }
+            }
+            if let Some(url) = result_url {
+                job["resultUrl"] = json!(url);
+                job["resultWidth"] = json!(width);
+                job["resultHeight"] = json!(height);
+            }
         }
         if self.gate.as_deref() == Some(job_id) {
             self.gate = None;
@@ -235,8 +250,21 @@ impl Store {
     }
 
     pub fn generation_args(&self, id: &str) -> Option<(String, i32, f64, Vec<String>)> {
-        let preset = self.preset(id)?;
-        Some((preset.required_models.first().cloned().unwrap_or_default(), preset.sampling.steps, preset.sampling.cfg, preset.required_models.clone()))
+        let preset = self.preset(id)?.clone();
+        let checkpoint = self.checkpoint_for(&preset).unwrap_or_default();
+        Some((checkpoint, preset.sampling.steps, preset.sampling.cfg, preset.required_models.clone()))
+    }
+
+    fn checkpoint_for(&self, preset: &Preset) -> Option<String> {
+        let chosen = self.settings["preferences"]["checkpointPath"].as_str().unwrap_or("").trim();
+        if !chosen.is_empty() && Path::new(chosen).is_file() {
+            return Some(chosen.to_string());
+        }
+        scan::resolve_checkpoint(&preset.task, &preset.required_models, &self.scan.folders)
+    }
+
+    fn checkpoint_for_preset(&self, preset: &Preset) -> Option<String> {
+        self.checkpoint_for(preset)
     }
 
     fn remember(&mut self) {
@@ -366,7 +394,7 @@ fn version(engine: &str) -> Value {
 fn default_settings() -> Value {
     json!({
         "api": {"promptOptimizer": {"baseUrl": "", "model": "", "apiKey": ""}, "minimax": {"region": "cn", "model": "speech-2.8-hd", "apiKey": ""}},
-        "preferences": {"modelDir": "models", "comfyRoot": "", "defaultImageCount": 1, "centerOnSelect": true, "maxSimultaneousVideos": 2},
+        "preferences": {"modelDir": "models", "comfyRoot": "", "checkpointPath": "", "defaultImageCount": 1, "centerOnSelect": true, "maxSimultaneousVideos": 2},
         "templates": [
             {"id": "tpl-t2i", "name": "文生图", "workflow": "t2i", "body": "请按「文生图」改写提示词。\n{{prompt}}", "customized": false},
             {"id": "tpl-edit", "name": "改图", "workflow": "edit", "body": "请按「改图」改写提示词。\n{{prompt}}", "customized": false},
@@ -427,13 +455,16 @@ fn now_ms() -> u128 {
 pub fn device_snapshot(engine: &str, detail: &str) -> Value {
     let (ram_used, ram_total) = meminfo();
     let gpu = nvidia();
+    let cpu = cpu_percent();
     json!({
         "gpuName": gpu.as_ref().map(|item| item.0.clone()).unwrap_or_else(|| "没有检测到 nvidia-smi".into()),
-        "vramUsedMb": gpu.as_ref().map(|item| item.1).unwrap_or(0),
-        "vramTotalMb": gpu.as_ref().map(|item| item.2).unwrap_or(0),
+        "cpuPercent": cpu,
+        "gpuPercent": gpu.as_ref().map(|item| item.1).unwrap_or(0),
+        "vramUsedMb": gpu.as_ref().map(|item| item.2).unwrap_or(0),
+        "vramTotalMb": gpu.as_ref().map(|item| item.3).unwrap_or(0),
         "ramUsedMb": ram_used,
         "ramTotalMb": ram_total,
-        "temperatureC": gpu.as_ref().map(|item| item.3).unwrap_or(0),
+        "temperatureC": gpu.as_ref().map(|item| item.4).unwrap_or(0),
         "processes": [
             {"name": "tela-gateway", "role": "gateway"},
             {"name": "tela-sidecar", "role": "sidecar", "resident": true},
@@ -444,6 +475,9 @@ pub fn device_snapshot(engine: &str, detail: &str) -> Value {
 }
 
 fn meminfo() -> (u64, u64) {
+    if let Some(windows) = windows_memory() {
+        return windows;
+    }
     let Ok(text) = fs::read_to_string("/proc/meminfo") else { return (0, 0) };
     let mut total = 0u64;
     let mut available = 0u64;
@@ -455,20 +489,77 @@ fn meminfo() -> (u64, u64) {
     (used, total / 1024)
 }
 
+fn windows_memory() -> Option<(u64, u64)> {
+    if !cfg!(windows) { return None; }
+    let output = std::process::Command::new("wmic").args(["OS", "get", "FreePhysicalMemory,TotalVisibleMemorySize", "/value"]).output().ok()?;
+    if !output.status.success() { return None; }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut total = 0u64;
+    let mut free = 0u64;
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("TotalVisibleMemorySize=") { total = value.trim().parse().unwrap_or(0); }
+        if let Some(value) = line.strip_prefix("FreePhysicalMemory=") { free = value.trim().parse().unwrap_or(0); }
+    }
+    if total == 0 { return None; }
+    Some((total.saturating_sub(free) / 1024, total / 1024))
+}
+
 fn kb(text: &str) -> u64 {
     text.split_whitespace().next().and_then(|item| item.parse().ok()).unwrap_or(0)
 }
 
-fn nvidia() -> Option<(String, u64, u64, i64)> {
-    let output = std::process::Command::new("nvidia-smi")
-        .args(["--query-gpu=name,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"])
-        .output().ok()?;
+fn cpu_percent() -> u32 {
+    if let Some(value) = windows_cpu() { return value; }
+    let Ok(text) = fs::read_to_string("/proc/stat") else { return 0 };
+    let Some(line) = text.lines().next() else { return 0 };
+    let nums: Vec<u64> = line.split_whitespace().skip(1).filter_map(|item| item.parse().ok()).collect();
+    if nums.len() < 4 { return 0; }
+    let idle = nums[3];
+    let total: u64 = nums.iter().sum();
+    let mut last = CPU_SAMPLE.lock().unwrap_or_else(|item| item.into_inner());
+    let percent = if let Some((prev_idle, prev_total)) = *last {
+        let idle_delta = idle.saturating_sub(prev_idle);
+        let total_delta = total.saturating_sub(prev_total);
+        if total_delta == 0 { 0 } else { (100 - idle_delta * 100 / total_delta) as u32 }
+    } else { 0 };
+    *last = Some((idle, total));
+    percent
+}
+
+fn windows_cpu() -> Option<u32> {
+    if !cfg!(windows) { return None; }
+    let output = std::process::Command::new("wmic").args(["cpu", "get", "loadpercentage", "/value"]).output().ok()?;
     if !output.status.success() { return None; }
-    let line = String::from_utf8_lossy(&output.stdout);
-    let mut parts = line.lines().next()?.split(',').map(|item| item.trim());
-    let name = parts.next()?.to_string();
-    let used = parts.next()?.parse().ok()?;
-    let total = parts.next()?.parse().ok()?;
-    let temp = parts.next()?.parse().ok()?;
-    Some((name, used, total, temp))
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines().find_map(|line| line.strip_prefix("LoadPercentage=")).and_then(|value| value.trim().parse().ok())
+}
+
+static CPU_SAMPLE: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+
+fn nvidia() -> Option<(String, u64, u64, u64, i64)> {
+    let mut programs = Vec::new();
+    if let Some(path) = std::env::var_os("NVIDIA_SMI") {
+        programs.push(path);
+    }
+    programs.push("nvidia-smi".into());
+    programs.push(r"C:\Windows\System32\nvidia-smi.exe".into());
+    programs.push(r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe".into());
+    for program in programs {
+        if program != "nvidia-smi" && !Path::new(&program).is_file() { continue; }
+        let Ok(output) = std::process::Command::new(&program)
+            .args(["--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"])
+            .output() else { continue };
+        if !output.status.success() { continue; }
+        let line = String::from_utf8_lossy(&output.stdout);
+        let parts: Vec<&str> = line.lines().next()?.split(',').map(|item| item.trim()).collect();
+        if parts.len() < 5 { continue; }
+        let n = parts.len();
+        let temp = parts[n - 1].parse().ok()?;
+        let total = parts[n - 2].parse().ok()?;
+        let used = parts[n - 3].parse().ok()?;
+        let util = parts[n - 4].parse().ok()?;
+        let name = parts[..n - 4].join(", ");
+        return Some((name, util, used, total, temp));
+    }
+    None
 }

@@ -6,6 +6,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 pub fn handle(mut stream: TcpStream, app: Arc<App>, web: &Path) {
@@ -41,11 +42,11 @@ pub fn handle(mut stream: TcpStream, app: Arc<App>, web: &Path) {
         let _ = write_sse(&mut stream, &app);
         return;
     }
-    let result = route(method, path, &body, &app, web);
+    let result = route(method, path, &body, app, web);
     let _ = write_response(&mut stream, result);
 }
 
-fn route(method: &str, path: &str, body: &[u8], app: &App, web: &Path) -> Response {
+fn route(method: &str, path: &str, body: &[u8], app: Arc<App>, web: &Path) -> Response {
     if method == "GET" && path == "/api/health" {
         return Response::json(200, json!({"ok": true, "service": "tela-gateway", "mode": "gateway", "engine": {"loaded": app.sidecar.engine == "tela", "detail": app.sidecar.detail}}));
     }
@@ -82,7 +83,8 @@ fn route(method: &str, path: &str, body: &[u8], app: &App, web: &Path) -> Respon
         let file = app.store.lock().expect("state").data.join("assets").join(name);
         if file.is_file() {
             let bytes = fs::read(&file).unwrap_or_default();
-            return Response::bytes(200, "text/plain; charset=utf-8", bytes);
+            let content_type = if name.ends_with(".bmp") { "image/bmp" } else if name.ends_with(".png") { "image/png" } else { "application/octet-stream" };
+            return Response::bytes(200, content_type, bytes);
         }
         return Response::fail(404, "NOT_FOUND", "没有这个素材");
     }
@@ -100,15 +102,15 @@ fn route(method: &str, path: &str, body: &[u8], app: &App, web: &Path) -> Respon
     Response::fail(404, "NOT_FOUND", "没有这个接口")
 }
 
-fn dispatch(app: &App, action: &Value) -> Response {
+fn dispatch(app: Arc<App>, action: &Value) -> Response {
     let kind = action.get("type").and_then(|item| item.as_str()).unwrap_or("");
     if kind == "generation.start" || (kind == "node.tool" && matches!(action.get("tool").and_then(|item| item.as_str()), Some("image.upscale" | "video.upscale"))) {
-        return start_job(app, action);
+        return start_job(app.clone(), action);
     }
     if kind == "generation.stop" {
         let id = action.get("jobId").and_then(|item| item.as_str()).unwrap_or("");
         app.sidecar.cancel(id);
-        app.store.lock().expect("state").finish_job(id, "stopped");
+        app.store.lock().expect("state").finish_job(id, "stopped", None, None, 0, 0);
         app.publish(json!({"type": "generation.stopped", "jobId": id}));
         return Response::json(200, json!({"ok": true, "applied": "gateway", "revision": 0, "result": {"job": {"id": id, "status": "stopped"}}}));
     }
@@ -127,7 +129,7 @@ fn dispatch(app: &App, action: &Value) -> Response {
     }
 }
 
-fn start_job(app: &App, action: &Value) -> Response {
+fn start_job(app: Arc<App>, action: &Value) -> Response {
     if let Err((status, code, message)) = crate::store::validate_generation(action) {
         return Response::fail(status, code, &message);
     }
@@ -166,19 +168,23 @@ fn start_job(app: &App, action: &Value) -> Response {
     app.publish(json!({"type": "generation.started", "jobId": job_id}));
     let upscaler = if upscale.is_empty() { String::new() } else { checkpoint.clone() };
     let checkpoint = if upscale.is_empty() { checkpoint } else { String::new() };
-    let app_job = job_id.clone();
-    let result = app.sidecar.render(&job_id, &prompt, steps, cfg, &checkpoint, &upscaler, |frame| {
-        app.store.lock().expect("state").push_frame(&app_job, &frame);
-        app.publish(json!({"type": "preview.frame", "jobId": app_job, "frame": {"index": frame.step, "step": frame.step, "totalSteps": frame.total, "imageUrl": frame.image}}));
+    let output_dir = app.store.lock().expect("state").data.join("assets");
+    let dir = output_dir.display().to_string();
+    let background = app.clone();
+    let job_for_thread = job_id.clone();
+    let prompt_for_thread = prompt.clone();
+    thread::spawn(move || {
+        let result = background.sidecar.render(&job_for_thread, &prompt_for_thread, steps, cfg, &checkpoint, &upscaler, &dir, |frame| {
+            background.store.lock().expect("state").push_frame(&job_for_thread, &frame);
+            background.publish(json!({"type": "preview.frame", "jobId": job_for_thread, "frame": {"index": frame.step, "step": frame.step, "totalSteps": frame.total, "imageUrl": frame.image}}));
+        });
+        let url = result.output_path.as_ref().and_then(|path| std::path::Path::new(path).file_name().map(|name| format!("/api/assets/{}", name.to_string_lossy())));
+        let status = if result.stopped { "stopped" } else if result.error.is_some() { "error" } else { "completed" };
+        background.store.lock().expect("state").finish_job(&job_for_thread, status, result.error.as_deref(), url.as_deref(), result.width, result.height);
+        let event = if status == "completed" { "generation.completed" } else if status == "error" { "generation.stopped" } else { "generation.stopped" };
+        background.publish(json!({"type": event, "jobId": job_for_thread, "error": result.error}));
     });
-    let status = if result.stopped { "stopped" } else if result.error.is_some() { "stopped" } else { "completed" };
-    app.store.lock().expect("state").finish_job(&job_id, status);
-    let event = if status == "completed" { "generation.completed" } else { "generation.stopped" };
-    app.publish(json!({"type": event, "jobId": job_id}));
-    if let Some(message) = result.error {
-        return Response::fail(500, "FAILED", &message);
-    }
-    Response::json(200, json!({"ok": true, "applied": "gateway", "revision": 0, "result": {"job": {"id": job_id, "status": status}, "engine": result.engine}}))
+    Response::json(200, json!({"ok": true, "applied": "gateway", "revision": 0, "result": {"job": {"id": job_id, "status": "running"}}}))
 }
 
 impl App {

@@ -2,12 +2,38 @@
    Signatures follow https://github.com/sfumato-ai/tela/blob/main/native/include/tela/engine.h
    This file does not include or redistribute that header. If sizeof our transcription
    disagrees with tela_*_bytes() from the loaded library, render is refused. */
-#define _POSIX_C_SOURCE 200809L
-#include <dlfcn.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+static char win_err[256];
+static void* dlopen(const char* path, int flags) {
+    (void)flags;
+    int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+    if (n <= 0) {
+        snprintf(win_err, sizeof win_err, "bad library path");
+        return NULL;
+    }
+    wchar_t* wide = (wchar_t*)malloc(sizeof(wchar_t) * (size_t)n);
+    if (!wide) return NULL;
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, n);
+    HMODULE handle = LoadLibraryExW(wide, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    free(wide);
+    if (!handle) snprintf(win_err, sizeof win_err, "LoadLibrary failed (%lu)", (unsigned long)GetLastError());
+    return (void*)handle;
+}
+static void* dlsym(void* lib, const char* name) { return (void*)GetProcAddress((HMODULE)lib, name); }
+static int dlclose(void* lib) { return FreeLibrary((HMODULE)lib) ? 0 : -1; }
+static const char* dlerror(void) { return win_err; }
+#define RTLD_NOW 0
+#define RTLD_LOCAL 0
+#else
+#define _POSIX_C_SOURCE 200809L
+#include <dlfcn.h>
+#endif
 
 typedef struct tela_engine tela_engine;
 
@@ -110,11 +136,13 @@ typedef struct tela_progress_event {
 
 typedef void (*tela_progress_fn)(void* ctx, const tela_progress_event* event);
 typedef void (*preview_cb)(const char* job, int step, int steps, const uint8_t* rgb, int w, int h);
+typedef void (*output_cb)(const uint8_t* rgb, int w, int h);
 
 static void* lib;
 static tela_engine* engine;
 static char detail[512] = "libtela is not loaded";
 static preview_cb on_preview;
+static output_cb on_output;
 static const char* active_job;
 static int loaded;
 
@@ -200,16 +228,18 @@ int glue_try_load(const char* path) {
 }
 
 void glue_set_preview(preview_cb cb) { on_preview = cb; }
+void glue_set_output(output_cb cb) { on_output = cb; }
 
-int glue_render(const char* job, const char* checkpoint, const char* prompt, int steps, float cfg, const char* upscaler) {
+int glue_render(const char* job, const char* checkpoint, const char* prompt, int steps, float cfg, const char* upscaler, const char* tokenizer) {
     if (!loaded) {
         set_detail("engine is not loaded");
         return 1;
     }
-    char checkpoint_opt[640];
+    char checkpoint_opt[1024];
     char steps_opt[64];
     char upscaler_opt[128];
-    const char* opts[4];
+    char tokenizer_opt[1024];
+    const char* opts[6];
     int count = 0;
     if (checkpoint && checkpoint[0]) {
         snprintf(checkpoint_opt, sizeof checkpoint_opt, "checkpoint=%s", checkpoint);
@@ -222,6 +252,10 @@ int glue_render(const char* job, const char* checkpoint, const char* prompt, int
     if (upscaler && upscaler[0]) {
         snprintf(upscaler_opt, sizeof upscaler_opt, "upscaler=%s", upscaler);
         opts[count++] = upscaler_opt;
+    }
+    if (tokenizer && tokenizer[0]) {
+        snprintf(tokenizer_opt, sizeof tokenizer_opt, "tokenizer=%s", tokenizer);
+        opts[count++] = tokenizer_opt;
     }
     if (!engine) {
         engine = p_open(opts, count);
@@ -249,6 +283,11 @@ int glue_render(const char* job, const char* checkpoint, const char* prompt, int
         const char* err = p_error(engine);
         set_detail(err && err[0] ? err : "tela_render failed");
         return 1;
+    }
+    if (on_output && outputs.frames && outputs.frame_count > 0 && outputs.width > 0 && outputs.height > 0) {
+        size_t frame_bytes = (size_t)outputs.width * (size_t)outputs.height * 3;
+        const uint8_t* frame = outputs.frames + frame_bytes * (size_t)(outputs.frame_count - 1);
+        on_output(frame, outputs.width, outputs.height);
     }
     set_detail("tela_render ok");
     return 0;

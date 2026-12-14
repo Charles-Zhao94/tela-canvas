@@ -16,10 +16,13 @@ pub struct RenderResult {
     pub engine: String,
     pub stopped: bool,
     pub error: Option<String>,
+    pub output_path: Option<String>,
+    pub width: i32,
+    pub height: i32,
 }
 
 enum Cmd {
-    Render { job_id: String, prompt: String, steps: i32, cfg: f64, checkpoint: String, upscaler: String, preview: Sender<Preview>, done: Sender<RenderResult> },
+    Render { job_id: String, prompt: String, steps: i32, cfg: f64, checkpoint: String, upscaler: String, output_dir: String, preview: Sender<Preview>, done: Sender<RenderResult> },
     Cancel { job_id: String },
     Release { done: Sender<bool> },
 }
@@ -55,7 +58,7 @@ impl Sidecar {
         })
     }
 
-    pub fn render(&self, job_id: &str, prompt: &str, steps: i32, cfg: f64, checkpoint: &str, upscaler: &str, mut on_preview: impl FnMut(Preview)) -> RenderResult {
+    pub fn render(&self, job_id: &str, prompt: &str, steps: i32, cfg: f64, checkpoint: &str, upscaler: &str, output_dir: &str, mut on_preview: impl FnMut(Preview)) -> RenderResult {
         let (preview_tx, preview_rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
         let command = Cmd::Render {
@@ -65,17 +68,18 @@ impl Sidecar {
             cfg,
             checkpoint: checkpoint.to_string(),
             upscaler: upscaler.to_string(),
+            output_dir: output_dir.to_string(),
             preview: preview_tx,
             done: done_tx,
         };
         if self.tx.send(command).is_err() {
-            return RenderResult { engine: self.engine.clone(), stopped: false, error: Some("sidecar 已退出".into()) };
+            return RenderResult { engine: self.engine.clone(), stopped: false, error: Some("sidecar 已退出".into()), output_path: None, width: 0, height: 0 };
         }
         let started = std::time::Instant::now();
         loop {
             if started.elapsed() > Duration::from_secs(30 * 60) {
                 self.cancel(job_id);
-                return RenderResult { engine: self.engine.clone(), stopped: false, error: Some("推理超时".into()) };
+                return RenderResult { engine: self.engine.clone(), stopped: false, error: Some("推理超时".into()), output_path: None, width: 0, height: 0 };
             }
             match preview_rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(frame) => on_preview(frame),
@@ -95,6 +99,9 @@ impl Sidecar {
                         engine: self.engine.clone(),
                         stopped: false,
                         error: Some("sidecar 中断了预览".into()),
+                        output_path: None,
+                        width: 0,
+                        height: 0,
                     });
                 }
             }
@@ -144,13 +151,13 @@ fn run(mut child: Child, mut stdin: std::process::ChildStdin, stdout: std::proce
                     let _ = stdin.flush();
                     pending_vram = Some(done);
                 }
-                Cmd::Render { job_id, prompt, steps, cfg, checkpoint, upscaler, preview, done } => {
-                    let message = json!({"op":"render","job_id": job_id, "prompt": prompt, "steps": steps, "cfg": cfg, "checkpoint": checkpoint, "upscaler": upscaler});
+                Cmd::Render { job_id, prompt, steps, cfg, checkpoint, upscaler, output_dir, preview, done } => {
+                    let message = json!({"op":"render","job_id": job_id, "prompt": prompt, "steps": steps, "cfg": cfg, "checkpoint": checkpoint, "upscaler": upscaler, "output_dir": output_dir});
                     if writeln!(stdin, "{message}").and_then(|_| stdin.flush()).is_err() {
-                        let _ = done.send(RenderResult { engine: "stub".into(), stopped: false, error: Some("无法写入 sidecar".into()) });
+                        let _ = done.send(RenderResult { engine: "stub".into(), stopped: false, error: Some("无法写入 sidecar".into()), output_path: None, width: 0, height: 0 });
                         break;
                     }
-                    active = Some(Active { job_id, preview, done });
+                    active = Some(Active { job_id, preview, done, output_path: None, width: 0, height: 0 });
                 }
             }
         }
@@ -169,17 +176,24 @@ fn run(mut child: Child, mut stdin: std::process::ChildStdin, stdout: std::proce
                                 image: event.get("image").and_then(|item| item.as_str()).unwrap_or("").to_string(),
                             });
                         }
+                        Some("output") => {
+                            if let Some(path) = event.get("path").and_then(|item| item.as_str()) {
+                                current.output_path = Some(path.to_string());
+                                current.width = event.get("width").and_then(|item| item.as_i64()).unwrap_or(0) as i32;
+                                current.height = event.get("height").and_then(|item| item.as_i64()).unwrap_or(0) as i32;
+                            }
+                        }
                         Some("done") => {
                             let current = active.take().unwrap();
-                            let _ = current.done.send(RenderResult { engine: event.get("engine").and_then(|item| item.as_str()).unwrap_or("stub").into(), stopped: false, error: None });
+                            let _ = current.done.send(RenderResult { engine: event.get("engine").and_then(|item| item.as_str()).unwrap_or("stub").into(), stopped: false, error: None, output_path: current.output_path, width: current.width, height: current.height });
                         }
                         Some("stopped") => {
                             let current = active.take().unwrap();
-                            let _ = current.done.send(RenderResult { engine: event.get("engine").and_then(|item| item.as_str()).unwrap_or("stub").into(), stopped: true, error: None });
+                            let _ = current.done.send(RenderResult { engine: event.get("engine").and_then(|item| item.as_str()).unwrap_or("stub").into(), stopped: true, error: None, output_path: current.output_path, width: current.width, height: current.height });
                         }
                         Some("error") => {
                             let current = active.take().unwrap();
-                            let _ = current.done.send(RenderResult { engine: "stub".into(), stopped: false, error: Some(event.get("message").and_then(|item| item.as_str()).unwrap_or("推理失败").into()) });
+                            let _ = current.done.send(RenderResult { engine: "stub".into(), stopped: false, error: Some(event.get("message").and_then(|item| item.as_str()).unwrap_or("推理失败").into()), output_path: current.output_path, width: current.width, height: current.height });
                         }
                         Some("vram") => {
                             if let Some(done) = pending_vram.take() {
@@ -197,7 +211,7 @@ fn run(mut child: Child, mut stdin: std::process::ChildStdin, stdout: std::proce
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if child.try_wait().ok().flatten().is_some() {
                     if let Some(current) = active.take() {
-                        let _ = current.done.send(RenderResult { engine: "stub".into(), stopped: false, error: Some("sidecar 进程退出了".into()) });
+                        let _ = current.done.send(RenderResult { engine: "stub".into(), stopped: false, error: Some("sidecar 进程退出了".into()), output_path: current.output_path.clone(), width: current.width, height: current.height });
                     }
                     break;
                 }
@@ -211,6 +225,9 @@ struct Active {
     job_id: String,
     preview: Sender<Preview>,
     done: Sender<RenderResult>,
+    output_path: Option<String>,
+    width: i32,
+    height: i32,
 }
 
 pub fn sidecar_path() -> PathBuf {

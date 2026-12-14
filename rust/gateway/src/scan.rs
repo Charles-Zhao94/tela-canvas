@@ -104,6 +104,34 @@ pub fn scan(manual: Option<&str>, saved: &str, home: &Path) -> Scan {
     Scan { selected_root: root.display().to_string(), selected_source: source, candidates, extra, folders }
 }
 
+pub fn resolve_checkpoint(task: &str, required: &[String], folders: &[(String, Vec<IndexedFile>)]) -> Option<String> {
+    let pool: Vec<&IndexedFile> = folders.iter().filter(|(name, _)| matches!(name.as_str(), "checkpoints" | "diffusion_models" | "unet")).flat_map(|(_, files)| files).collect();
+    for name in required {
+        if name.to_ascii_lowercase().contains("vae") { continue; }
+        if let Some(found) = pool.iter().find(|file| file.name == *name) {
+            return Some(found.path.clone());
+        }
+    }
+    let image = task == "t2i" || task == "edit";
+    let mut best: Option<(&IndexedFile, i32)> = None;
+    for file in pool {
+        let name = file.name.to_ascii_lowercase();
+        if name.contains("vae") { continue; }
+        let mut score = 0;
+        if image {
+            if name.contains("image") { score += 5; }
+            if name.contains("h3") || name.contains("minimax") { score += 2; }
+            if name.contains("fl2va") || name.contains("video") || name.contains("ref2va") { score -= 4; }
+        } else if name.contains("fl2va") || name.contains("ref2va") || name.contains("video") {
+            score += 5;
+        }
+        if score > 0 && score > best.map(|item| item.1).unwrap_or(0) {
+            best = Some((file, score));
+        }
+    }
+    best.map(|item| item.0.path.clone())
+}
+
 pub fn missing<'a>(required: &'a [String], folders: &[(String, Vec<IndexedFile>)]) -> Vec<&'a str> {
     required.iter().filter(|name| !folders.iter().any(|(_, files)| files.iter().any(|file| file.name == **name))).map(String::as_str).collect()
 }
@@ -210,14 +238,18 @@ mod tests {
         fs::write(extra_root.join("loras/detail-xl.safetensors"), b"lora").unwrap();
         let mut yaml = fs::File::create(root.join("extra_model_paths.yaml")).unwrap();
         write!(yaml, "other:\n  base_path: {}\n  loras: loras\n", extra_root.display()).unwrap();
-        let scan = scan(Some(root.to_str().unwrap()), "", &root);
-        assert_eq!(scan.selected_source, "manual");
-        let checkpoints = scan.folders.iter().find(|(name, _)| name == "checkpoints").unwrap();
+        let found = scan(Some(root.to_str().unwrap()), "", &root);
+        assert_eq!(found.selected_source, "manual");
+        let checkpoints = found.folders.iter().find(|(name, _)| name == "checkpoints").unwrap();
         assert_eq!(checkpoints.1[0].name, "fasth3-q8.safetensors");
         assert!(checkpoints.1[0].path.contains("fasth3-q8.safetensors"));
-        let loras = scan.folders.iter().find(|(name, _)| name == "loras").unwrap();
+        let loras = found.folders.iter().find(|(name, _)| name == "loras").unwrap();
         assert_eq!(loras.1[0].name, "detail-xl.safetensors");
-        assert!(missing(&["fasth3-q8.safetensors".into(), "missing.safetensors".into()], &scan.folders).contains(&"missing.safetensors"));
+        assert!(missing(&["fasth3-q8.safetensors".into(), "missing.safetensors".into()], &found.folders).contains(&"missing.safetensors"));
+        fs::write(root.join("models/checkpoints/minimax-h3-image-int4.safetensors"), b"image").unwrap();
+        let again = scan(Some(root.to_str().unwrap()), "", &root);
+        let resolved = resolve_checkpoint("t2i", &["h3-image-int8.safetensors".into()], &again.folders);
+        assert!(resolved.unwrap().contains("minimax-h3-image-int4"));
         let _ = fs::remove_dir_all(&root);
     }
 }
