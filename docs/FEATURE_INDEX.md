@@ -45,9 +45,9 @@
 | 右侧圆点连到左侧圆点，上游作参考 | done | FEATURES §1 | `canvas-connections.tsx`；命令 `packages/tela/src/commands/document.ts` `canvas.connect` |
 | 选中工具条与右键同一套工具 | done | FEATURES §1 | `canvas-node-hover-toolbar.tsx`、`builtin-image-tools.tsx` |
 | 缩放、平移、框选、成组、复制粘贴 | done | FEATURES §1 | 见上游表 |
-| 顶部设备条：CPU / 内存 / GPU / 显存 / 温度，释放显存 | partial | FEATURES §1、§8 设备性能 | `TelaShell.tsx` 对照参考图的深色胶囊。可拖动、可收起。数字来自 `/api/device` |
-| 生成中停止，不丢已完成结果 | partial | FEATURES §1 | 图片节点上的「停止」走 `nodeStop`，并 `POST generation.stop`。已完成的槽位保留 |
-| 采样预览帧 | partial | FEATURES §0、§1 | 网关把预览帧放进任务，图片节点在生成中显示。无 libtela 时是回退图 |
+| 顶部设备条：CPU / 内存 / GPU / 显存 / 温度，释放显存 | partial | FEATURES §1、§8 设备性能 | `packages/tela/src/ui/TelaShell.tsx`。手柄、占用条、释放、收起；颜色跟画布亮暗主题。可拖动。数字来自 `/api/device`：Linux 读 `/proc`，Windows 用 `wmic` 和 `nvidia-smi` 的常见路径。本机没有显卡时 GPU 为 0 |
+| 生成中停止，不丢已完成结果 | partial | FEATURES §1 | 图片节点 `image.tsx` 的「停止」走 `nodeStop`，并 `POST generation.stop`。已完成的槽位保留 |
+| 采样预览帧 | partial | FEATURES §0、§1 | `canvas-generate.ts` 轮询 `GET /api/jobs/:id`，预览画在正在生成的图片节点上。无 libtela 时是回退图 |
 | 预设 = 底模 + 量化 + VAE + 采样 | partial | FEATURES §2 | `packages/tela/src/contract/types.ts`、`packages/tela/src/mock/seed.ts` |
 | 内置 / 「官方 · 」随包 / 我的 | partial | FEATURES §2 | `seed.ts`、预设面板 |
 | 缺模型标记，去下载 | partial | FEATURES §2、§7 | 标记在 `gateway.ts` `missingOf`。下载未做 |
@@ -75,7 +75,7 @@
 | 模型目录可改，保存后重启网关 | planned | FEATURES §7 | 偏好里能保存路径。不重启进程 |
 | API / 模型下载 / 偏好 / 提示词 / 设备，以及预设、音色、帮助 | partial | FEATURES §8 | 原设置窗口 `app-config-modal.tsx`。顶栏不再放这些按钮 |
 | 应用内帮助、版本检查 | partial | FEATURES 文首、CHANGELOG 0.0.1 | 帮助面板、`version.check`。版本号 `0.1.0-scaffold` |
-| 采样预览由常驻 sidecar 推送 | partial | README「特色」、FEATURES §0 | `rust/sidecar` 推帧，`rust/gateway` 转发 SSE。无 libtela 时是回退图 |
+| 采样预览由常驻 sidecar 推送 | partial | README「特色」、FEATURES §0 | `rust/sidecar` 推帧，网关写入任务帧并转发 SSE。画布节点读 `GET /api/jobs/:id`。无 libtela 时是回退图 |
 
 ## 本仓库追加要求
 
@@ -85,15 +85,17 @@
 | 保留 fork 历史，改动单独提交，中文同步步骤，记录基线 SHA | done | 任务要求 2 | [UPSTREAM.md](./UPSTREAM.md) |
 | 命令层：创建 / 移动 / 缩放 / 删除 / 连线 / 提示词 / 参数 / 预设 / 工具 / 生成停止 / 读状态 / 视口 | partial | 任务要求 3 | `packages/tela/src/commands/schema.ts`、`document.ts`、`catalog.ts` |
 | 校验、序列化、撤销 | partial | 任务要求 3 | Zod：`schema.ts`。内存撤销：`gateway.ts`。活画布撤销仍是上游 `executeCommand` |
-| UI 与 Agent 共用同一入口 | partial | 任务要求 3 | `POST /api/commands`。壳层 `packages/tela/src/client/http.ts`。活画布仍直接调用上游命令 |
+| UI 与 Agent 共用同一入口 | partial | 任务要求 3 | 图片生成：节点按钮和 `nodeGenerate` 都进 `use-node-generation.ts`，网关可用时再 `POST generation.start`。其余画布操作仍是上游 `executeCommand`。HTTP 客户端在 `packages/tela/src/client/http.ts` |
 | 外部控制面：命令 API，以及 MCP 或 WebSocket/HTTP | partial | 任务要求 3 | HTTP + `GET /api/commands/catalog` + `GET /api/events`。活画布 MCP 仍是 `packages/server/src/server/mcp.ts`。WebSocket 未做 |
 | 画布宿主可把 tela 动作交回上游命令 | partial | 任务要求 3；[ARCHITECTURE.md](./ARCHITECTURE.md) §命令层 | `createGateway({ host })`、`packages/tela/src/commands/upstream.ts`。网页尚未注册宿主 |
-| Rust 网关 + 常驻 sidecar + C ABI + 进程隔离 | partial | 任务要求 4 | `rust/gateway`、`rust/sidecar`、`rust/sidecar/src/glue.c`（公开 ABI 5，`tela_open` / `tela_render` / `tela_set_progress`）。尺寸或库对不上就回退，不调用 |
-| 一把 GPU 闸门串行生成和超分，预览帧经网关推送 | partial | 任务要求 4 | `rust/gateway/src/store.rs` `begin_job` 拒绝并发；预览走 `GET /api/events`。本机没有 GPU 库 |
-| 开发服务器把 `/api` 代理到 `127.0.0.1:7416`，无网关时 mock | done | 任务要求 4 | `apps/web/vite.config.ts`、`packages/tela/src/vite/plugin.ts` |
+| Rust 网关 + 常驻 sidecar + C ABI + 进程隔离 | partial | 任务要求 4 | `rust/gateway`、`rust/sidecar`、`glue.c`（ABI 5）。Windows：`LoadLibraryExW`、`tela.dll`、`tela-sidecar.exe`、tokenizer 目录。库或尺寸对不上就回退。失败记为 `error`，用户取消才是 `stopped`。完整输出是 BMP |
+| 一把 GPU 闸门串行生成和超分，预览帧经网关推送 | partial | 任务要求 4 | `store.rs` `begin_job` 拒绝并发。预览进任务帧，SSE 在 `GET /api/events`，画布读 `GET /api/jobs/:id`。本机没有 GPU 库 |
+| 开发服务器把 `/api` 代理到 `127.0.0.1:7416`，无网关时 mock | done | 任务要求 4 | `apps/web/vite.config.ts`、`packages/tela/src/vite/plugin.ts`。`apps/web/package.json` 的 dev/build/start 使用 `--configLoader runner`，Windows 才能加载这份 `.ts` 配置 |
+| 画布图片节点生成接到 tela，整图写回节点 | partial | 任务要求 4；FEATURES §1、§3 | `packages/tela/src/canvas-generate.ts`、`use-node-generation.ts`、`image.tsx`。`mode=gateway` 才接管；否则走上游渠道。真实 H3 权重仍要本机 libtela |
+| Windows 一键启动 | partial | README | `start-tela.cmd`：缺二进制时编译，再开 7416 和 `pnpm dev:web`。尚未在 Windows 机器上跑过 |
 | 扫描本机 ComfyUI：自动探测、手填路径、模型子目录、`extra_model_paths.yaml` | done | 任务要求 5 | `rust/gateway/src/scan.rs`。设置页 `models.scan` 打到网关。mock 仍不读盘 |
 | 索引模型、对照预设、就地引用 | done | 任务要求 5 | `scan.rs` 记录绝对路径；预设 `missing` 按文件名对照 |
-| 手机平板：抽屉 / 底栏、更大点击区 | partial | 任务要求 6 | `TelaShell.tsx`。本轮暂停，不再扩触控 |
+| 手机平板：抽屉 / 底栏、更大点击区 | partial | 任务要求 6 | 设备条是固定胶囊，没有底栏抽屉。触控本轮暂停 |
 | 画布触控：平移、双指缩放、长按菜单、点按连线 | planned | 任务要求 6 | 上游指针与滚轮未改。见 `infinite-canvas.tsx`、`canvas-shortcuts.mdx` |
 | 缩略图、懒加载、限制同时播放的视频 | partial | 任务要求 6 | 偏好 `maxSimultaneousVideos`、`packages/tela/src/ui/media-budget.ts`。播放器未接 |
 | 中文 README、架构、目录、技术栈、安装运行、路线、贡献、许可 | done | 任务要求 7、9 | `README.md`、[ARCHITECTURE.md](./ARCHITECTURE.md) |

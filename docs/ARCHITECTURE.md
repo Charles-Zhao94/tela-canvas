@@ -14,12 +14,13 @@ tela 的新增代码在 `packages/tela`：
 | `src/commands` | 动作校验、撤销日志、到上游命令 / MCP 工具的对照 |
 | `src/mock` | 内存网关。开发服务器在 7416 没有进程时用它 |
 | `src/client` | 浏览器里的 `POST /api/commands` 与 `GET /api/state` |
-| `src/ui` | 设备条、设置、预设、音色、帮助。不替换画布 |
+| `src/ui` | 设备条。设置、预设、音色、帮助放在上游配置窗口里 |
+| `src/canvas-generate.ts` | 网关可用时，图片节点调用 `generation.start`，把预览和整图交回画布 |
 | `src/vite` | 把 `/api` 转到 `127.0.0.1:7416`，连不上就回退 mock |
 
-`apps/web` 只加了三处：依赖、Vite 代理、在 `bootstrap.tsx` 挂上 `TelaShell`。
+`apps/web` 加了依赖、Vite 代理，并在 `bootstrap.tsx` 挂上 `TelaShell`。dev、build、start 使用 `--configLoader runner`。
 
-参照项目的运行形态是 Go 网关加 C++ sidecar。按本仓库的要求，后续后端改成 Rust：一个网关进程，再加一个常驻 sidecar，通过 C ABI 加载 tela 引擎。这一版不实现这两个进程，只把前端和 mock 已经在用的 HTTP 契约定下来。
+参照项目的运行形态是 Go 网关加 C++ sidecar。本仓库的后端是 Rust：`rust/gateway` 提供同一套 HTTP，`rust/sidecar` 通过公开 C ABI 加载 tela 引擎。库不在或结构体尺寸对不上时，sidecar 回退，不调用引擎。
 
 ## 和参照行为的对应
 
@@ -31,20 +32,20 @@ tela 的新增代码在 `packages/tela`：
 | 右侧连接点拖到左侧连接点，上游媒体成为参考 | 上游已有。命令层里的 `canvas.connect` 用同一方向：来源不能是自己，组不能当目标 |
 | 选中后的工具条和右键工具 | 上游已有。`node.tool` 返回对应的 `builtin:*` 工具 id，不重做界面 |
 | 缩放、平移、框选、成组、复制粘贴 | 上游已有，快捷键见上游文档 |
-| 顶部显存 / 内存 / 温度，释放显存 | `TelaShell` 读取 `GET /api/device`，释放走 `device.releaseVram` |
-| 生成中停止 | `generation.stop`。mock 只停当前任务 |
-| 采样预览帧 | mock 在 `pump()` 里追加帧，`GET /api/events` 用 SSE 推送。壳层用轮询把帧画出来 |
+| 顶部 CPU / 内存 / GPU / 显存 / 温度，释放显存 | `TelaShell` 读取 `GET /api/device`，颜色跟画布主题。释放走 `device.releaseVram`，留在设备条上 |
+| 生成中停止 | 图片节点上的「停止」调用上游 `nodeStop`，并 `POST generation.stop` |
+| 采样预览帧 | sidecar 推帧，网关写入任务。画布轮询 `GET /api/jobs/:id`，把预览画在正在生成的节点上 |
 | 预设 = 底模 + 量化 + VAE + 采样；内置 / 「官方 · 」随包 / 我的 | mock 种子数据与预设面板。只读预设要先 `preset.copy` |
 | 缺模型标记、复制、改步数和 cfg、最多 2 个 LoRA | 已在命令校验和面板里 |
-| 文生图、最多 9 张参考图 | `generation.start` 限制图片 9、视频 3、音频 6。真正出图留给引擎 |
+| 文生图、最多 9 张参考图 | 数量上限在 `generation.start`。网关 `mode=gateway` 时，图片节点用自己的提示词走这条命令，整图写回节点；否则仍走上游渠道。真实 H3 权重仍要本机 libtela |
 | 图片超分 RelayVSR ×2/×4、SeedVR2 3B/7B，裁剪、切图、多角度、蓝色蒙版局部编辑、反推、存资产、下载、大图、锁比例 | 裁剪、切图、多角度、蒙版、反推、存资产、下载、大图、锁比例上游已有。超分参数在 `node.tool` 里校验，执行仍是 mock |
 | 文生视频、首尾帧、Ref2VA、Viggle Remake | 动作的 `kind` 已列出。没有本地推理 |
 | 视频超分保留音轨，抽首帧 / 当前帧 / 尾帧，下载、存资产、替换 | 下载和存资产上游已有。超分、抽帧、替换只在命令契约里 |
 | 音色库与音频卡配音 | 壳层有音色页和配音表单，合成结果进 mock。还没有嵌进上游音频节点 |
 | 文本节点当提示词上游，`<Text N>`，模板优化 | 文本节点和 `@` 引用是上游的。模板存在设置里，`prompt.optimize` 做字符串替换 |
-| 设置五个页签 | 壳层里的设置对话框 |
+| 设置页签 | 原配置窗口 `app-config-modal.tsx`：本地推理、模型下载、提示词模板、设备性能、预设、音色、使用帮助。偏好设置底部追加本地推理 |
 | 应用内帮助、版本检查 | 帮助面板和 `version.check` |
-| ComfyUI 模型目录扫描 | 契约和 mock 索引。不读本机磁盘 |
+| ComfyUI 模型目录扫描 | `rust/gateway/src/scan.rs` 读本机目录和 `extra_model_paths.yaml`。mock 仍不读盘 |
 
 ## 文档里写明的，和我们推断的
 
@@ -56,7 +57,7 @@ tela 的新增代码在 `packages/tela`：
 - 语气词文档点名 `(laughs)`、`(sighs)`、`(gasps)`、`(coughs)`，并说一共 19 种。
 - 停顿标记形如 `<#0.5#>`，范围 0.01–99.99 秒。
 - 设置页签名称、设备字段、采样预览、停止生成不丢掉已完成结果。
-- 参照项目监听 `127.0.0.1:7416`。它的网关是 Go。本仓库按任务要求改走 Rust，这一版还没写。
+- 参照项目监听 `127.0.0.1:7416`。它的网关是 Go。本仓库的网关和 sidecar 在 `rust/`，听同一端口。
 
 推断的，实现时标在契约里：
 
@@ -75,7 +76,7 @@ tela 的新增代码在 `packages/tela`：
 - 同一批能力注册成 `agentTools`，内置聊天和 MCP 都走它。
 - MCP 工具名在 `packages/shared/src/canvas/tools/schemas.ts`：`canvas_get_state`、`canvas_apply_ops`、`canvas_get_nodes` 等。本地服务把工具调用转回当前打开的网页（`CanvasMcpBridge`）。纯 Web 按上游说明不对外提供 MCP。
 
-tela 不复制这套画布事务。`packages/tela/src/commands/upstream.ts` 把 `canvas.*` 动作对到上游的 MCP 工具名和 `builtin:*` 命令 id。`createGateway({ host })` 在注册宿主后把画布动作交给宿主，内存文档保持不动。网页里的画布操作仍直接调用上游 `executeCommand`，所以打开中的画布不会出现第二份状态。
+tela 不复制这套画布事务。`packages/tela/src/commands/upstream.ts` 把 `canvas.*` 动作对到上游的 MCP 工具名和 `builtin:*` 命令 id。`createGateway({ host })` 在注册宿主后把画布动作交给宿主，内存文档保持不动。网页里的移动、连线和撤销仍直接调用上游 `executeCommand`。图片生成是例外：节点按钮和 Agent 的 `nodeGenerate` 都进 `use-node-generation.ts`；网关可用时它再调用 `generation.start`，结果用上游的图片写入放回节点。
 
 外部 Agent 操作**正在看的画布**，继续用上游 MCP。tela 新增的预设、生成、设备、扫描、配音走同一条 HTTP：
 
@@ -96,15 +97,15 @@ GET /api/events
 
 WebSocket 帧没有另做服务。事件通道是 `GET /api/events` 的 SSE。目录接口的 JSON 就是以后 MCP 工具列表要挂上的那份描述。Rust 网关按同一 JSON 实现，不必解析 TypeScript。
 
-## Rust 后端（尚未实现）
+## Rust 后端
 
-计划中的进程：
+进程已经在 `rust/`：
 
-1. **网关**：对浏览器提供上面的 HTTP。负责预设、设置、模型索引、任务状态，并把采样帧转成 SSE。
-2. **常驻 sidecar**：单独进程，通过 C ABI 加载 tela 引擎。模型只加载一次。网关崩溃不应把引擎的地址空间卷进去。
-3. **一把 GPU 闸门**：生成和超分串行。第二个请求得到 `BUSY`，直到 `generation.stop` 或任务结束。mock 已经按这个规则拒绝并发。
+1. **网关** `tela-gateway`：对浏览器提供上面的 HTTP。负责预设、设置、模型索引、任务状态，并把采样帧写进任务、转成 SSE。Windows 上可执行文件旁边的 sidecar 叫 `tela-sidecar.exe`。
+2. **常驻 sidecar** `tela-sidecar`：单独进程。`glue.c` 在 Windows 用 `LoadLibraryExW` 加载 `tela.dll`，其它平台加载 `libtela.so`。ABI 为 5 且结构体尺寸一致时才调用 `tela_open` / `tela_render`。分词器从 `TELA_ASSETS`、库旁边的 `assets`，或可执行文件旁边的 `assets` 找。完整输出写成 BMP。
+3. **一把 GPU 闸门**：生成和超分串行。第二个请求得到 `BUSY`，直到 `generation.stop` 或任务结束。渲染失败记为 `error`，只有用户取消才是 `stopped`。
 
-这一版的 mock 把闸门、缺模型警告和预览帧做出来，方便界面在没有引擎时能点。它不加载模型，也不扫描磁盘。
+7416 没有进程时，开发服务器仍用 mock。mock 不加载模型，也不扫描磁盘。
 
 ## ComfyUI 扫描
 
@@ -113,7 +114,7 @@ WebSocket 帧没有另做服务。事件通道是 `GET /api/events` 的 SSE。�
 - 自动探测的常见根目录：Windows 的 `%USERPROFILE%/Documents/ComfyUI` 与 `%USERPROFILE%/ComfyUI`，Linux 的 `~/ComfyUI`、`~/Documents/ComfyUI`、`/opt/ComfyUI`，macOS 的 `~/Documents/ComfyUI` 与 `~/ComfyUI`。
 - 手动指定根目录：`models.setRoot` / 设置里的 ComfyUI 路径。
 - 子目录：`checkpoints`、`diffusion_models`、`unet`、`vae`、`loras`、`text_encoders`、`clip`、`upscale_models`、`controlnet`。
-- `extra_model_paths.yaml` 留了字段。mock 标明自己没有解析它。
+- `extra_model_paths.yaml`：Rust 扫描会解析 `base_path` 和目录键。mock 不解析真实文件。
 
 索引用来对照预设的 `requiredModels`。文件只记录路径和大小，权重留在原地。设置里的「模型下载」页展示扫描结果和缺件，下载本身还没做。
 
@@ -123,7 +124,7 @@ WebSocket 帧没有另做服务。事件通道是 `GET /api/events` 的 SSE。�
 
 已经做的：
 
-- 窄屏上 tela 的设备条和面板改成底部抽屉，按钮和输入至少 44px，`touch-action: manipulation`。
+- 设备条是画布顶部的固定胶囊，跟亮色和暗色主题走。手机底栏抽屉这轮没有再做。
 - 偏好里的「同时播放视频上限」（1–3，默认 2）。`canStartVideo` 是播放器以后要调用的判断，上游播放器还没接。
 
 还没做，避免和现有指针逻辑打架：

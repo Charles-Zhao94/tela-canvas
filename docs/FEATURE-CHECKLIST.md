@@ -4,7 +4,7 @@
 
 核对范围：上游基线 `63f6c597911a18954ea7ae26aa0b56dea27fbfce` 的画布能力，以及 [fufay/tela-canvas](https://github.com/fufay/tela-canvas) 公开文档里的行为。
 
-核对方法：这次改动没有修改 `packages/workbench`、`packages/plugin-sdk`、`packages/shared`、`packages/server`。下表里的「保留」表示对应实现还在原文件，界面入口没有删。tela 列表示新增骨架，不代替上游实现。
+核对方法：上游画布能力仍在原文件。tela 只在图片生成入口 `use-node-generation.ts` 和图片节点 `image.tsx` 加了挂钩，并在配置窗口追加页签。下表里的「保留」表示对应实现还在，界面入口没有删。
 
 ## 上游无限画布
 
@@ -38,21 +38,22 @@
 | 五种节点、右键或拖出创建、右拉左连 | 保留（上游） |
 | 选中工具条与右键同一套工具 | 保留（上游） |
 | 缩放、平移、框选、成组、复制粘贴 | 保留（上游） |
-| 顶部显存 / 内存 / 温度，释放显存 | 骨架。mock 数值，`device.releaseVram` |
-| 生成中停止，且不删已完成结果 | 骨架。`generation.stop` 只改当前任务 |
-| 采样预览帧 | 骨架。mock 帧 + SSE。不是真实 latent |
+| 顶部 CPU / 内存 / GPU / 显存 / 温度，释放显存 | 设备条。数字来自 `/api/device`，释放在条上。无显卡时 GPU 为 0 |
+| 生成中停止，且不删已完成结果 | 图片节点上的「停止」调用 `generation.stop`。已完成的槽位保留 |
+| 采样预览帧 | 任务帧画在正在生成的图片节点上。无 libtela 时是回退图，不是 latent |
 | 预设三层、「官方 · 」前缀、缺模型、复制、步数 / cfg、最多 2 个 LoRA | 骨架。面板和校验已通，权重是假数据 |
-| 文生图、最多 9 张参考、`<Picture N>` | 上游能按渠道生图。9 张上限在 tela 命令里。本地 H3 未接 |
+| 文生图、最多 9 张参考、`<Picture N>` | 网关可用时图片节点走 `generation.start`，整图写回节点；否则走上游渠道。`<Picture N>` 未自动编号。真实 H3 仍要 libtela |
 | RelayVSR ×2/×4、SeedVR2 3B/7B | 只校验参数。执行未接 |
 | 裁剪、切图、多角度、局部编辑、反推、存资产、下载、大图、锁比例 | 保留（上游） |
 | 文生视频、首尾帧、Ref2VA（9 图 + 3 视频 + 6 音频）、Viggle Remake | 动作种类和数量上限已写入契约。推理未接 |
 | 视频超分并保留音轨，抽首 / 当前 / 尾帧，替换视频 | 契约已列。上游已有视频下载和存资产 |
 | 音色库（MiniMax Speech 2.8）与配音面板 | 骨架页。未嵌进音频节点。语气词只放了文档点名的 4 个 |
 | 文本上游、提示词模板、`<Text N>` | 文本节点保留。模板和 `prompt.optimize` 是骨架 |
-| 设置：API、模型下载、偏好、提示词、设备 | 骨架对话框。模型下载不真正下载 |
+| 设置：API、模型下载、偏好、提示词、设备，以及预设、音色、帮助 | 原配置窗口里的页签。模型下载不真正下载 |
 | 应用内帮助、版本检查 | 骨架。版本号 `0.1.0-scaffold` |
-| ComfyUI 目录扫描、就地引用 | 契约、mock 索引、设置页。不读磁盘 |
-| Rust 网关 + sidecar + 单 GPU 闸门 | 闸门规则在 mock 里。Rust 进程未写 |
-| 手机双指缩放、长按菜单、点按连线、缩略图与视频路数限制 | 壳层做成底部抽屉和 44px 点击区；视频上限只有偏好和 `canStartVideo`。画布手势未改 |
+| ComfyUI 目录扫描、就地引用 | `rust/gateway/src/scan.rs` 读磁盘和 `extra_model_paths.yaml`。mock 不读盘 |
+| Rust 网关 + sidecar + 单 GPU 闸门 | `rust/gateway` 与 `rust/sidecar`。闸门在 `begin_job`。无 libtela 时回退 |
+| Windows 启动 | `start-tela.cmd`，Vite `--configLoader runner`，sidecar 在 Windows 上为 `tela-sidecar.exe`。尚未在 Windows 上跑过 |
+| 手机双指缩放、长按菜单、点按连线、缩略图与视频路数限制 | 触控本轮暂停。视频上限只有偏好和 `canStartVideo`。画布手势未改 |
 
 没有为了加 tela 而删掉上表「保留」项。
