@@ -18,7 +18,9 @@ export const VERSION: VersionInfo = {
 export function seedDevice(): DeviceStatus {
     return {
         gpuName: "Mock GPU",
-        vramUsedMb: 4096,
+        cpuPercent: 1,
+        gpuPercent: 1,
+        vramUsedMb: 1741,
         vramTotalMb: 8192,
         ramUsedMb: 12288,
         ramTotalMb: 32768,
@@ -114,6 +116,7 @@ export function seedSettings(): Settings {
         preferences: {
             modelDir: "models",
             comfyRoot: "",
+            checkpointPath: "",
             defaultImageCount: 1,
             centerOnSelect: true,
             maxSimultaneousVideos: 2,

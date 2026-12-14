@@ -48,9 +48,9 @@ export type Preset = {
     requiredModels: string[];
 };
 
-export type PublicPreset = Preset & { missing: string[] };
+export type PublicPreset = Preset & { missing: string[]; resolvedCheckpoint?: string };
 
-export type ModelFile = { name: string; bytes: number };
+export type ModelFile = { name: string; bytes: number; path?: string };
 
 export type ModelFolder = { name: ComfyModelFolder; files: ModelFile[] };
 
@@ -71,6 +71,7 @@ export type Settings = {
     preferences: {
         modelDir: string;
         comfyRoot: string;
+        checkpointPath: string;
         defaultImageCount: number;
         centerOnSelect: boolean;
         maxSimultaneousVideos: number;
@@ -91,6 +92,8 @@ export type DeviceProcess = { name: string; role: "gateway" | "sidecar" | "other
 
 export type DeviceStatus = {
     gpuName: string;
+    cpuPercent: number;
+    gpuPercent: number;
     vramUsedMb: number;
     vramTotalMb: number;
     ramUsedMb: number;
@@ -111,11 +114,15 @@ export type Job = {
     presetId: string | null;
     prompt: string;
     nodeId: string | null;
-    status: "running" | "completed" | "stopped";
+    status: "running" | "completed" | "stopped" | "error";
     frames: PreviewFrame[];
     totalSteps: number;
     warnings: string[];
     createdAt: string;
+    error?: string;
+    resultUrl?: string;
+    resultWidth?: number;
+    resultHeight?: number;
 };
 
 export type Voice = { id: string; name: string; tags: string[]; description: string };

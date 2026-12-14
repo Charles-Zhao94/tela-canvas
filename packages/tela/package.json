@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./client": "./src/client/http.ts",
     "./ui": "./src/ui/TelaShell.tsx",
+    "./settings": "./src/ui/settings-panels.tsx",
     "./vite": "./src/vite/plugin.ts"
   },
   "scripts": {
@@ -16,6 +17,7 @@
     "mock": "tsx src/mock/listen.ts"
   },
   "dependencies": {
+    "@infinite-canvas/plugin-sdk": "workspace:*",
     "zod": "^3.25.76"
   },
   "peerDependencies": {

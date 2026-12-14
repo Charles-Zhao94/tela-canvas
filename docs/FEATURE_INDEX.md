@@ -45,7 +45,7 @@
 | 右侧圆点连到左侧圆点，上游作参考 | done | FEATURES §1 | `canvas-connections.tsx`；命令 `packages/tela/src/commands/document.ts` `canvas.connect` |
 | 选中工具条与右键同一套工具 | done | FEATURES §1 | `canvas-node-hover-toolbar.tsx`、`builtin-image-tools.tsx` |
 | 缩放、平移、框选、成组、复制粘贴 | done | FEATURES §1 | 见上游表 |
-| 顶部显存 / 内存 / 温度，释放显存 | partial | FEATURES §1、§8 设备性能 | `packages/tela/src/ui/TelaShell.tsx`、`device.releaseVram` |
+| 顶部设备条：CPU / 内存 / GPU / 显存 / 温度，释放显存 | partial | FEATURES §1、§8 设备性能 | `TelaShell.tsx` 对照参考图的深色胶囊。可拖动、可收起。数字来自 `/api/device` |
 | 生成中停止，不丢已完成结果 | partial | FEATURES §1 | `packages/tela/src/mock/gateway.ts` `generation.stop`。未接到真实任务 |
 | 采样预览帧 | partial | FEATURES §0、§1 | `gateway.ts` `pump`、`GET /api/events`。mock 图，不是 latent |
 | 预设 = 底模 + 量化 + VAE + 采样 | partial | FEATURES §2 | `packages/tela/src/contract/types.ts`、`packages/tela/src/mock/seed.ts` |
@@ -65,7 +65,7 @@
 | 抽首帧 / 当前帧 / 尾帧 | planned | FEATURES §4 | `video.extract-frame` 的 `which` 校验 |
 | 视频下载、存资产 | done | FEATURES §4 | `builtin-media-tools.tsx` |
 | 替换视频 | planned | FEATURES §4 | 图片替换已有。视频替换无入口 |
-| 音色库：新建、试听、导入、改名、删除、标签 | partial | FEATURES §5 | `TelaShell.tsx` 音色页只有列表和 mock 合成 |
+| 音色库：新建、试听、导入、改名、删除、标签 | partial | FEATURES §5 | 设置里的「音色」。只有列表和 mock 合成 |
 | 配音：音色、台词、情绪、语速、力度 | partial | FEATURES §5 | `audio.dub`。未嵌进音频节点 |
 | 语气词 19 种、停顿 `<#0.5#>` | partial | FEATURES §5 | 只放了文档点名的 4 个：laughs / sighs / gasps / coughs |
 | MiniMax Speech 2.8、API Key、区域、402 | partial | FEATURES §5、§8 | 设置页保存 Key。不发真实请求 |
@@ -73,7 +73,7 @@
 | 按模板优化提示词 | partial | FEATURES §6 | `prompt.optimize`、设置「提示词」 |
 | 模型下载、断点续传、独立超分组件 | planned | FEATURES §7 | 设置页只列出 mock 缺件 |
 | 模型目录可改，保存后重启网关 | planned | FEATURES §7 | 偏好里能保存路径。不重启进程 |
-| API / 模型下载 / 偏好 / 提示词 / 设备 五个页签 | partial | FEATURES §8 | `TelaShell.tsx` |
+| API / 模型下载 / 偏好 / 提示词 / 设备，以及预设、音色、帮助 | partial | FEATURES §8 | 原设置窗口 `app-config-modal.tsx`。顶栏不再放这些按钮 |
 | 应用内帮助、版本检查 | partial | FEATURES 文首、CHANGELOG 0.0.1 | 帮助面板、`version.check`。版本号 `0.1.0-scaffold` |
 | 采样预览由常驻 sidecar 推送 | partial | README「特色」、FEATURES §0 | `rust/sidecar` 推帧，`rust/gateway` 转发 SSE。无 libtela 时是回退图 |
 
