@@ -86,7 +86,7 @@ TypeScript、React 19、Vite 7、Zod、pnpm workspace，加上 Rust 网关和 si
 - Rust 1.83（`rustc` / `cargo`）
 - 现代浏览器
 
-没有 GPU 和 libtela 时，sidecar 仍会启动并返回采样预览回退图。装了 tela 0.5（ABI 5）的 `libtela.so` 后，用 `TELA_LIBRARY` 指向它，sidecar 才会调用 `tela_open` / `tela_render`。
+没有 GPU 和 libtela 时，sidecar 仍会启动并返回采样预览回退图。装了 tela 0.5（ABI 5）的 `libtela.so`（Windows 是 `tela.dll`）后，用 `TELA_LIBRARY` 指向它，sidecar 才会调用 `tela_open` / `tela_render`。分词器目录可以用 `TELA_ASSETS` 指向含 `qwen2-tokenizer` 的资源目录。
 
 ## 安装、运行、构建
 
@@ -95,7 +95,9 @@ pnpm install
 pnpm dev:web
 ```
 
-浏览器打开 <http://localhost:3000>。开发服务器把 `/api` 代理到 `127.0.0.1:7416`。该端口没有进程时，请求由进程内 mock 回答。
+浏览器打开 <http://localhost:3000>。开发服务器把 `/api` 代理到 `127.0.0.1:7416`。该端口没有进程时，请求由进程内 mock 回答，画布生图仍走原来的渠道。网关在跑且 `/api/health` 的 `mode` 为 `gateway` 时，图片节点用节点上的提示词调用 `generation.start`，采样预览和停止显示在这个节点上，完成后把整图放回节点。
+
+Windows 可以双击仓库根目录的 `start-tela.cmd`。缺少可执行文件时它会先 `cargo build`，然后启动网关（7416）和 `pnpm dev:web`，并打开 <http://localhost:3000>。`pnpm dev:web` / `pnpm build:web` 使用 Vite 的 `--configLoader runner`，这样 Windows 上的 Node 能加载 `packages/tela` 里的 `.ts` 配置。
 
 Rust 网关（推荐，和前端一起用）：
 

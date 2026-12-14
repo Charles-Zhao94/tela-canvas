@@ -236,5 +236,6 @@ pub fn sidecar_path() -> PathBuf {
             return PathBuf::from(path);
         }
     }
-    std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("tela-sidecar"))).unwrap_or_else(|| PathBuf::from("tela-sidecar"))
+    let name = if cfg!(windows) { "tela-sidecar.exe" } else { "tela-sidecar" };
+    std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(name))).unwrap_or_else(|| PathBuf::from(name))
 }
