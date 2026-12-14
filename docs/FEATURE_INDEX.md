@@ -75,7 +75,7 @@
 | 模型目录可改，保存后重启网关 | planned | FEATURES §7 | 偏好里能保存路径。不重启进程 |
 | API / 模型下载 / 偏好 / 提示词 / 设备 五个页签 | partial | FEATURES §8 | `TelaShell.tsx` |
 | 应用内帮助、版本检查 | partial | FEATURES 文首、CHANGELOG 0.0.1 | 帮助面板、`version.check`。版本号 `0.1.0-scaffold` |
-| 采样预览由常驻 sidecar 推送 | planned | README「特色」、FEATURES §0 | SSE 契约已有。无 sidecar |
+| 采样预览由常驻 sidecar 推送 | partial | README「特色」、FEATURES §0 | `rust/sidecar` 推帧，`rust/gateway` 转发 SSE。无 libtela 时是回退图 |
 
 ## 本仓库追加要求
 
@@ -88,12 +88,12 @@
 | UI 与 Agent 共用同一入口 | partial | 任务要求 3 | `POST /api/commands`。壳层 `packages/tela/src/client/http.ts`。活画布仍直接调用上游命令 |
 | 外部控制面：命令 API，以及 MCP 或 WebSocket/HTTP | partial | 任务要求 3 | HTTP + `GET /api/commands/catalog` + `GET /api/events`。活画布 MCP 仍是 `packages/server/src/server/mcp.ts`。WebSocket 未做 |
 | 画布宿主可把 tela 动作交回上游命令 | partial | 任务要求 3；[ARCHITECTURE.md](./ARCHITECTURE.md) §命令层 | `createGateway({ host })`、`packages/tela/src/commands/upstream.ts`。网页尚未注册宿主 |
-| Rust 网关 + 常驻 sidecar + C ABI + 进程隔离 | planned | 任务要求 4 | 无 Rust 代码。契约在 `packages/tela/src/contract/`、`packages/tela/src/mock/http.ts` |
-| 一把 GPU 闸门串行生成和超分，预览帧经网关推送 | partial | 任务要求 4 | mock 闸门与 SSE。无真实 GPU |
+| Rust 网关 + 常驻 sidecar + C ABI + 进程隔离 | partial | 任务要求 4 | `rust/gateway`、`rust/sidecar`、`rust/sidecar/src/glue.c`（公开 ABI 5，`tela_open` / `tela_render` / `tela_set_progress`）。尺寸或库对不上就回退，不调用 |
+| 一把 GPU 闸门串行生成和超分，预览帧经网关推送 | partial | 任务要求 4 | `rust/gateway/src/store.rs` `begin_job` 拒绝并发；预览走 `GET /api/events`。本机没有 GPU 库 |
 | 开发服务器把 `/api` 代理到 `127.0.0.1:7416`，无网关时 mock | done | 任务要求 4 | `apps/web/vite.config.ts`、`packages/tela/src/vite/plugin.ts` |
-| 扫描本机 ComfyUI：自动探测、手填路径、模型子目录、`extra_model_paths.yaml` | partial | 任务要求 5 | `packages/tela/src/contract/comfy.ts`、`models.scan`。mock 不读磁盘 |
-| 索引模型、对照预设、就地引用 | partial | 任务要求 5 | `gateway.ts` `missingOf`。设置「模型下载」 |
-| 手机平板：抽屉 / 底栏、更大点击区 | partial | 任务要求 6 | `TelaShell.tsx` 窄屏样式。44px 点击区 |
+| 扫描本机 ComfyUI：自动探测、手填路径、模型子目录、`extra_model_paths.yaml` | done | 任务要求 5 | `rust/gateway/src/scan.rs`。设置页 `models.scan` 打到网关。mock 仍不读盘 |
+| 索引模型、对照预设、就地引用 | done | 任务要求 5 | `scan.rs` 记录绝对路径；预设 `missing` 按文件名对照 |
+| 手机平板：抽屉 / 底栏、更大点击区 | partial | 任务要求 6 | `TelaShell.tsx`。本轮暂停，不再扩触控 |
 | 画布触控：平移、双指缩放、长按菜单、点按连线 | planned | 任务要求 6 | 上游指针与滚轮未改。见 `infinite-canvas.tsx`、`canvas-shortcuts.mdx` |
 | 缩略图、懒加载、限制同时播放的视频 | partial | 任务要求 6 | 偏好 `maxSimultaneousVideos`、`packages/tela/src/ui/media-budget.ts`。播放器未接 |
 | 中文 README、架构、目录、技术栈、安装运行、路线、贡献、许可 | done | 任务要求 7、9 | `README.md`、[ARCHITECTURE.md](./ARCHITECTURE.md) |

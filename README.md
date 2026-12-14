@@ -77,15 +77,16 @@ docs              功能索引、架构、上游同步、功能核对
 
 ## 技术栈
 
-TypeScript、React 19、Vite 7、Zod、pnpm workspace。画布状态、插件和 MCP 沿用上游。Rust 网关还没有代码。
+TypeScript、React 19、Vite 7、Zod、pnpm workspace，加上 Rust 网关和 sidecar。画布状态、插件和 MCP 沿用上游。推理调用 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 公开的 C ABI（`native/include/tela/engine.h`，ABI 5）。本仓库不附带该引擎；它的许可是 BSL 1.1。ComfyUI 在这里只作为模型目录来扫描，生成不改走 ComfyUI 节点。
 
 ## 环境
 
 - Node.js 22
 - pnpm 12.6（仓库的 `packageManager` 字段）
+- Rust 1.83（`rustc` / `cargo`）
 - 现代浏览器
 
-不需要 GPU、CUDA 或 tela 引擎就能跑通这一版。那些是以后接真推理时才要的。
+没有 GPU 和 libtela 时，sidecar 仍会启动并返回采样预览回退图。装了 tela 0.5（ABI 5）的 `libtela.so` 后，用 `TELA_LIBRARY` 指向它，sidecar 才会调用 `tela_open` / `tela_render`。
 
 ## 安装、运行、构建
 
@@ -94,9 +95,18 @@ pnpm install
 pnpm dev:web
 ```
 
-浏览器打开 <http://localhost:3000>。开发服务器把 `/api` 代理到 `127.0.0.1:7416`。该端口没有进程时，请求由进程内 mock 回答，设备条和设置可以不用另开网关。
+浏览器打开 <http://localhost:3000>。开发服务器把 `/api` 代理到 `127.0.0.1:7416`。该端口没有进程时，请求由进程内 mock 回答。
 
-如果要单独听在 7416 上，让代理打到这个进程：
+Rust 网关（推荐，和前端一起用）：
+
+```bash
+cargo build --manifest-path rust/Cargo.toml --bins
+TELA_DATA=./data TELA_PORT=7416 TELA_WEB=apps/web/dist rust/target/debug/tela-gateway
+```
+
+`TELA_DATA` 放预设、设置、音色和素材。`TELA_WEB` 是 `pnpm build:web` 的产物，网关会把它当作静态文件。`TELA_LIBRARY` 指向 `libtela.so`（可选）。`TELA_MODELS` 由网关在扫描到 ComfyUI 目录后传给 sidecar。
+
+只想要假数据、不编译 Rust 时：
 
 ```bash
 pnpm dev:gateway-mock

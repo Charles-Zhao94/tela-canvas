@@ -27,3 +27,5 @@ tela-canvas
    没有把其他应用的源码复制进本仓库。
 
 模型权重、tela 推理引擎、FFmpeg 与 CUDA 运行库都不在本仓库内。
+sidecar 只按公开头文件 `native/include/tela/engine.h`（ABI 5，仓库 sfumato-ai/tela）调用本机已安装的 libtela.so。
+该引擎本身是 BSL 1.1，不因本仓库的 MIT 许可而改变。找不到库，或结构体大小对不上时，sidecar 不调用引擎。
