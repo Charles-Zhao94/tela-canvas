@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { fetchState, postCommand } from "../client/http.ts";
 import type { TelaAction } from "../commands/schema.ts";
 import type { PublicPreset, PublicState, Settings } from "../contract/types.ts";
@@ -52,6 +52,8 @@ export function TelaShell() {
     const [intensity, setIntensity] = useState<(typeof INTENSITY)[number][0]>("default");
     const [interjection, setInterjection] = useState("");
     const [pauseSeconds, setPauseSeconds] = useState("");
+    const dockRef = useRef<HTMLDivElement>(null);
+    const [dockHeight, setDockHeight] = useState(64);
 
     useEffect(() => {
         let stop = false;
@@ -72,6 +74,16 @@ export function TelaShell() {
             window.clearInterval(timer);
         };
     }, [snapshot?.gate.holder]);
+
+    useEffect(() => {
+        const node = dockRef.current;
+        if (!node || typeof ResizeObserver === "undefined") return;
+        const sync = () => setDockHeight(Math.ceil(node.getBoundingClientRect().height));
+        sync();
+        const observer = new ResizeObserver(sync);
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         if (!panel) return;
@@ -121,13 +133,14 @@ export function TelaShell() {
     const device = snapshot?.device;
     const latestJob = snapshot?.jobs[0] ?? null;
     const active = latestJob?.status === "running" ? latestJob : null;
+    const latestFrame = latestJob?.frames.at(-1) ?? null;
     const loras = snapshot?.models.folders.find((folder) => folder.name === "loras")?.files ?? [];
     const videoBudget = preferences?.maxSimultaneousVideos ?? snapshot?.settings.preferences.maxSimultaneousVideos ?? 2;
 
     return (
-        <div className="tela-root">
+        <div className="tela-root" style={{ "--tela-dock": `${dockHeight}px` } as CSSProperties}>
             <style>{css}</style>
-            <div className="tela-dock" role="region" aria-label="设备监控">
+            <div className="tela-dock" ref={dockRef} role="region" aria-label="设备监控">
                 <div className="tela-metrics">
                     <span>{offline ? "网关未连接" : device ? `显存 ${device.vramUsedMb}/${device.vramTotalMb} MB` : "正在读取设备…"}</span>
                     {device ? <span>内存 {device.ramUsedMb}/{device.ramTotalMb} MB</span> : null}
@@ -141,13 +154,9 @@ export function TelaShell() {
                     <button type="button" onClick={() => setPanel("presets")}>预设</button>
                     <button type="button" onClick={() => setPanel("voices")}>音色</button>
                     {active ? <button type="button" onClick={() => void run({ type: "generation.stop", jobId: active.id })}>停止</button> : null}
+                    {latestFrame ? <img className="tela-frame" alt={`采样预览第 ${latestFrame.step} 步，共 ${latestFrame.totalSteps} 步`} src={latestFrame.imageUrl} /> : null}
                 </div>
                 {status ? <p className="tela-status" role="status">{status}</p> : null}
-                {latestJob?.frames.length ? (
-                    <div className="tela-frames" aria-label="采样预览">
-                        {latestJob.frames.map((frame) => <img key={`${latestJob.id}-${frame.index}`} alt={`采样预览第 ${frame.step} 步`} src={frame.imageUrl} />)}
-                    </div>
-                ) : null}
             </div>
             {panel && snapshot ? <button type="button" className="tela-backdrop" aria-label="关闭面板" onClick={() => setPanel(null)} /> : null}
             {panel && snapshot ? (
@@ -308,14 +317,14 @@ function tierLabel(preset: PublicPreset) {
 const css = `
 .tela-root { position: fixed; inset: 0; z-index: 40; pointer-events: none; font: 14px/1.45 "PingFang SC", "Microsoft YaHei", sans-serif; color: #e8eef8; }
 .tela-dock, .tela-panel, .tela-backdrop { pointer-events: auto; }
-.tela-dock { position: fixed; z-index: 4; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); display: grid; gap: 8px; padding: 8px; border-radius: 16px; background: rgba(16, 22, 32, .92); border: 1px solid #2c384c; box-shadow: 0 10px 30px rgba(0,0,0,.28); }
+.tela-dock { position: fixed; z-index: 4; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 4px; border-radius: 16px; background: rgba(16, 22, 32, .92); border: 1px solid #2c384c; box-shadow: 0 10px 30px rgba(0,0,0,.28); }
 .tela-metrics, .tela-actions, .tela-tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tela-metrics, .tela-actions { flex-wrap: nowrap; }
 .tela-root button, .tela-root input, .tela-root select, .tela-root textarea { min-height: 44px; border-radius: 10px; border: 1px solid #3a4860; background: #1b2433; color: inherit; padding: 8px 12px; touch-action: manipulation; }
 .tela-root button { cursor: pointer; }
 .tela-root button[aria-selected="true"], .tela-root button[aria-pressed="true"] { border-color: #8eb4ff; }
-.tela-status { margin: 0; color: #f0c674; }
-.tela-frames { display: flex; gap: 8px; overflow: auto; max-width: 420px; }
-.tela-frames img { width: 96px; height: 54px; object-fit: cover; border-radius: 8px; background: #101620; }
+.tela-status { margin: 0; color: #f0c674; flex: 1 0 100%; }
+.tela-frame { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: #101620; flex: none; }
 .tela-backdrop { position: fixed; z-index: 1; inset: 0; border: 0; background: rgba(5, 8, 14, .45); }
 .tela-panel { position: fixed; z-index: 2; top: 84px; right: 12px; width: min(460px, calc(100% - 24px)); max-height: calc(100% - 100px); overflow: auto; padding: 16px; border-radius: 16px; background: #121924; border: 1px solid #2c384c; }
 .tela-panel header, .tela-panel .tela-actions { position: sticky; background: #121924; }
@@ -330,7 +339,8 @@ const css = `
 .tela-preset-list em { font-style: normal; color: #f0c674; }
 .tela-panel textarea { min-height: 88px; resize: vertical; }
 @media (max-width: 760px) {
-  .tela-dock { top: auto; bottom: 0; left: 0; right: 0; transform: none; width: auto; border-radius: 16px 16px 0 0; }
-  .tela-panel { top: auto; right: 0; bottom: 128px; left: 0; width: auto; max-height: calc(100% - 144px); border-radius: 16px 16px 0 0; }
+  .tela-dock { top: auto; bottom: 0; left: 0; right: 0; transform: none; width: auto; flex-wrap: wrap; border-radius: 16px 16px 0 0; }
+  .tela-metrics, .tela-actions { flex-wrap: wrap; }
+  .tela-panel { top: 8px; right: 0; bottom: calc(var(--tela-dock, 120px) + 8px); left: 0; width: auto; max-height: none; border-radius: 16px 16px 0 0; }
 }
 `;
