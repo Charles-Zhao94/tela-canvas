@@ -147,7 +147,7 @@ export type TelaEvent =
 
 export type PublicState = {
     service: "tela-gateway";
-    mode: "mock";
+    mode: "mock" | "gateway";
     revision: number;
     version: VersionInfo;
     device: DeviceStatus;
