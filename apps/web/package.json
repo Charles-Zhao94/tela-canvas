@@ -19,7 +19,8 @@
     "lucide-react": "^1.16.0",
     "@infinite-canvas/plugin-sdk": "workspace:*",
     "@infinite-canvas/shared": "workspace:*",
-    "@infinite-canvas/workbench": "workspace:*"
+    "@infinite-canvas/workbench": "workspace:*",
+    "@tela/canvas": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "19.1.12",

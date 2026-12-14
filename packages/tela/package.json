@@ -1,0 +1,35 @@
+{
+  "name": "@tela/canvas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "tela-canvas 的命令契约、mock 网关与设置壳。画布本体仍在上游 workbench。",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/http.ts",
+    "./ui": "./src/ui/TelaShell.tsx",
+    "./vite": "./src/vite/plugin.ts"
+  },
+  "scripts": {
+    "test": "node --import tsx --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "mock": "tsx src/mock/listen.ts"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  },
+  "peerDependencies": {
+    "react": ">=19",
+    "react-dom": ">=19"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "19.1.12",
+    "@types/react-dom": "19.1.9",
+    "react": "19.2.5",
+    "react-dom": "19.2.5",
+    "tsx": "^4.19.0",
+    "typescript": "^5",
+    "vite": "^7.3.0"
+  }
+}
